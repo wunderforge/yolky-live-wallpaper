@@ -1,0 +1,49 @@
+apply plugin: 'com.android.application'
+
+def packedArt = layout.buildDirectory.dir('generated/wallpaperAssets')
+def prepareArtwork = tasks.register('prepareArtwork', Exec) {
+    def sources = rootProject.file('artwork')
+    def packer = rootProject.file('tools/PackArtwork.java')
+    inputs.dir sources
+    inputs.file packer
+    outputs.dir packedArt
+    executable new File(System.getProperty('java.home'), 'bin/java')
+    args '-Djava.awt.headless=true', packer, sources, packedArt.get().asFile
+}
+
+android {
+    namespace 'com.wunderforge.yolkywallpaper'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId 'com.wunderforge.yolkywallpaper'
+        minSdk 26
+        targetSdk 35
+        versionCode 2
+        versionName '0.2'
+    }
+    sourceSets.main.assets.srcDir packedArt
+}
+
+tasks.named('preBuild').configure { dependsOn prepareArtwork }
+
+def hostClasses = layout.buildDirectory.dir('hostChecks')
+def compileSceneChecks = tasks.register('compileSceneChecks', JavaCompile) {
+    source 'src/main/java/com/wunderforge/yolkywallpaper/Scene.java',
+           'src/main/java/com/wunderforge/yolkywallpaper/Tilt.java',
+           rootProject.file('tools/SceneChecks.java')
+    classpath = files()
+    destinationDirectory = hostClasses
+    options.release = 17
+}
+tasks.register('checkScene', JavaExec) {
+    dependsOn compileSceneChecks
+    classpath = files(hostClasses)
+    mainClass = 'com.wunderforge.yolkywallpaper.SceneChecks'
+}
