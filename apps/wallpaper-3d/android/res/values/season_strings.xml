@@ -1,0 +1,8 @@
+<resources>
+    <string name="season_lab">Melbourne seasons · Simulated weather</string>
+    <string name="lab_auto">Auto</string>
+    <string name="lab_spring">Spring</string>
+    <string name="lab_summer">Summer</string>
+    <string name="lab_autumn">Autumn</string>
+    <string name="lab_winter">Winter</string>
+</resources>

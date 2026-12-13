@@ -3,11 +3,12 @@ import {ownerTrip} from './snow-chores.js';
 import { Facets,card,warm } from './winter-mesh.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 import { makeOwner } from './snow-owner.js';
+import {createCampfire} from './campfire.js';
 
 const V=T.Vector3;
 const pale=0xf9fbff, shade=0xb6d7f0, cocoa=0x743d32, oak=0xb85a33, cedar=0xdc8250, cream=0xffdf9f, teal=0x25857d;
 const turn=Math.PI*2;
-export function createHome(root,map,shadeSnow){
+export function createHome(root,map,shadeSnow,{seasonPreview=false}={}){
   const RADIUS=map.radius??LEGACY_RADIUS;
   const gateS=.65;
   function frame(s,offset=0){
@@ -31,32 +32,48 @@ export function createHome(root,map,shadeSnow){
   const catSpot=new V(.025,.35,-.017).applyMatrix4(frame(1.26,-.553));
   const chimney=new V(-.43,1.43,-.178).applyMatrix4(lodge);
 
-  buildLodge(sculpt.set(lodge),gold.set(lodge));
+  const winterDecor=seasonPreview?new Facets():null;
+  buildLodge(sculpt.set(lodge),gold.set(lodge),winterDecor?.set(lodge)??sculpt,seasonPreview);
+  const bellMount=new T.Group();
+  bellMount.name='Cottage bell bracket';bellMount.matrixAutoUpdate=false;bellMount.matrix.copy(lodge);home.add(bellMount);
+  // To the right of the door opening, just outside the moving door leaf.
+  sculpt.box(0x54463c,.274,.712,.531,.071,.119,.045);
+  sculpt.bar(0x684e3b,new V(.274,.713,.523),new V(.274,.713,.692),.035,.035);
+  const bell=new T.Group();bell.name='Cottage recall bell';bell.position.set(.274,.710,.686);bell.scale.setScalar(1.22);bellMount.add(bell);
+  const bronze=new Facets();
+  bronze.barrel(0xae7429,0,-.037,0,.092,.060,.092,.68,12);
+  bronze.barrel(0xd5a34f,0,-.077,0,.143,.034,.143,.65,12);
+  bronze.barrel(0x916125,0,-.098,0,.153,.012,.153,.97,12);
+  bronze.ball(0x6c482a,0,-.119,0,.032,.038,.032);
+  bronze.mesh(bell,'Bronze bell and clapper',material);
   // Facets appends indexed triangles in creation order. Keep the original
   // batching, but mark the house and firepit triangle ranges for picking.
   const lodgeFaces=sculpt.i.length/3,windowFaces=gold.i.length/3;
-  const dinner=buildYard(home,material,lit,sculpt,gold,frame,at,obstacles,shadeSnow,RADIUS);
+  const dinner=buildYard(home,material,lit,sculpt,gold,frame,at,obstacles,shadeSnow,RADIUS,winterDecor??sculpt);
   const pitFrom=sculpt.i.length/3;
-  const camp=campFire(home,sculpt,lit,frame(gateS,-.54));
+  const campfire=createCampfire(home,{name:'Cottage hearth',bodySink:sculpt,frame:frame(gateS,-.54)});
   const cabin=sculpt.mesh(home,'Lodge, fenced courtyard and bowls',material);
   cabin.castShadow=true;cabin.receiveShadow=true;
   const litFaces=gold.mesh(home,'Hand-cut windows & lamp glow',lit);
+  const snowDecor=winterDecor?.mesh(home,'Cottage winter snow and mat',material);
+  if(snowDecor){snowDecor.castShadow=true;snowDecor.receiveShadow=true;}
+  function setSeasonLook(season){if(snowDecor)snowDecor.visible=!season||season.name==='winter';}
   shadeSnow(lodgeN,1.21,'38,61,109',.66);
   shadeSnow(fire,.83,'251,153,51',.56);
   shadeSnow(bed,.47,'240,180,102',.25);
   const facing=new V(0,0,1).transformDirection(frame(.12,-.39));
-  function update({clock=0,ownerN=ownerBase,ownerFacing=facing,walking=0,pat=0,headWorld,foodVisible=true,foodRemaining=1,ownerMode='inside',ownerTime=0,handFood=false,activity,activityBlend}={}){
-    renderOwner({clock,ownerN:ownerN??ownerBase,ownerFacing:ownerFacing??facing,walking,pat,headWorld,ownerMode,ownerTime,handFood,activity,activityBlend});
+  function update({clock=0,ownerN=ownerBase,ownerFacing=facing,walking=0,pat=0,headWorld,foodVisible=true,foodRemaining=1,ownerMode='inside',ownerTime=0,handFood=false,activity,activityBlend,carryBundle=false}={}){
+    renderOwner({clock,ownerN:ownerN??ownerBase,ownerFacing:ownerFacing??facing,walking,pat,headWorld,ownerMode,ownerTime,handFood,activity,activityBlend,carryBundle});
     dinner.visible=!!foodVisible&&foodRemaining>.02;
     dinner.scale.y=.22+.78*Math.max(0,Math.min(1,foodRemaining));
   }
   update();
   return {cabin,bed,fire,food,water,foodBowl,waterBowl,ownerBase,gateS,sleepFacing,at,porchFacing,catSpot,chimney,lodgeN,obstacles,
-    update,updateFire:camp,owner:owner.actor,
-    taps:{lodgeFaces,windowFaces,pitFrom,litFaces,lodge,flame:home.getObjectByName('The one campfire'),fireFrame:frame(gateS,-.54)}};
+    update,updateFire:campfire.update,campfire,setSeasonLook,owner:owner.actor,
+    taps:{lodgeFaces,windowFaces,pitFrom,litFaces,lodge,bell}};
 }
 
-function buildLodge(g,h){
+function buildLodge(g,h,snow,warmSeason=false){
   const side=[-1,1];
   // Log sills are sunk at the corners so that the lodge hugs the globe.
   g.box(0x635045,0,-.033,0,1.24,.235,.94);
@@ -80,15 +97,23 @@ function buildLodge(g,h){
     g.roundBox(0x622e2a,s*.362,.843,0,1.018,.144,1.105,.058,q);
     g.roundBox(0xb74230,s*.363,.862,.547,1.031,.114,.123,.052,q);
     g.roundBox(0xe06839,s*.364,.88,-.55,1.036,.113,.121,.052,q);
-    g.roundBox(0x87b5ce,s*.384,.933,0,1.026,.173,1.194,.083,q);
-    g.roundBox(pale,s*.376,.985,0,1.091,.206,1.223,.101,q);
+    if(warmSeason){
+      // Uneven slate courses are built into the exposed roof, beneath the winter cap.
+      for(let row=0;row<6;row++)for(let col=0;col<8;col++){
+        const u=.105+row*.147,v=(col+.5*(row%2)-3.75)*.143;
+        if(Math.abs(v)>.569)continue;
+        g.box([0x294651,0x385766,0x2e5360,0x426170][(row*13+col*7)%4],s*u,1.211-u*.73,v,.164,.023,.148,q);
+      }
+    }
+    snow.roundBox(0x87b5ce,s*.384,.933,0,1.026,.173,1.194,.083,q);
+    snow.roundBox(pale,s*.376,.985,0,1.091,.206,1.223,.101,q);
     for(let i=0;i<6;i++){
       const a=i*.183-.455, r=.244+.053*Math.sin(i*4.3);
-      g.ball(i%2?pale:0xe7f2f6,s*.747,.735+(i%3)*.017,a,.211,.201+.048*Math.sin(i*4.5),r,q);
+      snow.ball(i%2?pale:0xe7f2f6,s*.747,.735+(i%3)*.017,a,.211,.201+.048*Math.sin(i*4.5),r,q);
     }
     for(let i=0;i<3;i++){
       const a=s*(.58+i*.093);
-      g.ball(pale,a,.993-(.405+i*.093)*.45,.534,.203,.169,.141,q);
+      snow.ball(pale,a,.993-(.405+i*.093)*.45,.534,.203,.169,.141,q);
     }
     const window=(x,y,z,w,shutters)=>{
       g.box(0x773421,x,y,z,.312*w,.302*w,.043);
@@ -98,7 +123,7 @@ function buildLodge(g,h){
       g.box(0x824329,x,y,z+.074,.022*w,.24*w,.02);
       g.box(0x824329,x,y,z+.074,.242*w,.023*w,.02);
       g.box(cocoa,x,y-.155*w,z+.044,.345*w,.046*w,.122);
-      g.box(pale,x,y+.156*w,z+.035,.338*w,.033*w,.097);
+      snow.box(pale,x,y+.156*w,z+.035,.338*w,.033*w,.097);
       if(shutters)for(const v of side)g.box(teal,x+v*.174*w,y,z+.035,.053*w,.24*w,.07);
     };
     if(s===1){
@@ -115,7 +140,8 @@ function buildLodge(g,h){
       g.box(cocoa,s*.678,.38,j*.203,.021,.022,.172);
     }
   }
-  g.roundBox(pale,0,1.225,0,.249,.21,1.216,.104);
+  if(warmSeason)g.roundBox(0x365562,0,1.205,0,.205,.055,1.168,.02);
+  snow.roundBox(pale,0,1.225,0,.249,.21,1.216,.104);
   g.box(cocoa,0,.430,.465,.324,.657,.064);
   g.box(teal,0,.425,.499,.282,.625,.06);
   for(let i=0;i<4;i++)g.box(0x28918b,-.101+i*.067,.425,.534,.062,.613,.018);
@@ -133,18 +159,18 @@ function buildLodge(g,h){
     g.box(cream,x,.692,.61,.078,.087,.069);
   }
   g.box(cocoa,0,.742,.566,.539,.071,.308,[.174,0,0]);
-  g.roundBox(pale,0,.778,.566,.563,.090,.346,.055,[.175,0,0]);
+  snow.roundBox(pale,0,.778,.566,.563,.090,.346,.055,[.175,0,0]);
   g.box(0x99402c,-.43,1.093,-.178,.214,.475,.213);
   for(const j of [0,1,2])g.box(0xb8684a,-.431,.915+j*.089,-.178,.19,.062,.183);
   g.roundBox(0x7b3023,-.43,1.336,-.178,.289,.107,.293,.036);
-  g.roundBox(pale,-.43,1.387,-.178,.292,.069,.301,.034);
+  snow.roundBox(pale,-.43,1.387,-.178,.292,.069,.301,.034);
   g.box(0x503631,-.43,1.422,-.178,.146,.012,.15);
 }
 
-function buildYard(root,material,lit,g,h,frame,at,obstacles,shadeSnow,RADIUS){
+function buildYard(root,material,lit,g,h,frame,at,obstacles,shadeSnow,RADIUS,snow){
   // Warm unbroken core, apricot bolsters and a darker seam. Keeping the
   // centre quiet prevents high-frequency patterns crossing the dog's fur.
-  g.set(frame(.655,.02).multiply(new T.Matrix4().makeRotationY(-.445)));
+  snow.set(frame(.655,.02).multiply(new T.Matrix4().makeRotationY(-.445)));
   const oval=(r,y,c)=>{
     const ring=(i,lift=y)=>{
       const a=i*turn/28,x=.461*r*Math.cos(a),z=.312*r*Math.sin(a);
@@ -155,7 +181,7 @@ function buildYard(root,material,lit,g,h,frame,at,obstacles,shadeSnow,RADIUS){
   const rolls=[oval(.001,.003,0xffe1a3),oval(.48,.003,0xffdfa0),oval(.80,.006,0xffd790),oval(.83,.011,0xf6ac62),oval(.885,.029,0xf9a351),oval(.973,.024,0xdc6338),oval(1,.001,0xa83e2a)];
   for(let j=1;j<rolls.length;j++){
     const a=rolls[j-1],b=rolls[j];
-    for(let i=0;i<28;i++)g.face(b.c,a.ring(i),a.ring(i+1),b.ring(i+1),b.ring(i));
+    for(let i=0;i<28;i++)snow.face(b.c,a.ring(i),a.ring(i+1),b.ring(i+1),b.ring(i));
   }
   const anchor=new T.Matrix4();
   const toWorld=(s,u,y)=>new V(0,y,0).applyMatrix4(frame(s,u));
@@ -168,7 +194,7 @@ function buildYard(root,material,lit,g,h,frame,at,obstacles,shadeSnow,RADIUS){
       g.set(frame(s,u));
       g.barrel(0x975337,0,.115,0,.087,.264,.087,1,8);
       g.box(0xbd7951,0,.238,0,.078,.049,.082);
-      g.ball(0xf0f6f7,0,.27,0,.138,.112,.143);
+      snow.set(frame(s,u)).ball(0xf0f6f7,0,.27,0,.138,.112,.143);
       g.set(anchor);
       for(let j=0;j<2;j++){
         const p=toWorld(s,u,j?.163:.072);
@@ -177,23 +203,26 @@ function buildYard(root,material,lit,g,h,frame,at,obstacles,shadeSnow,RADIUS){
       }
       if(k){
         const [os,ou]=points[k-1];
-        g.bar(shade,toWorld(s,u,.189),toWorld(os,ou,.189),.018,.042);
+        snow.set(anchor).bar(shade,toWorld(s,u,.189),toWorld(os,ou,.189),.018,.042);
         obstacles.push({base:at((s+os)*.5,(u+ou)*.5),margin:.12});
       }
     }
   }
+  // Leave a full-width waiting bay outside the shared path so the
+  // companion can step in front into the yard without crossing a rail.
+  const waitingBay=RADIUS>LEGACY_RADIUS?.95:0;
   for(const sign of [-1,1]){
     const s=.65+sign*1.29;
     fence([[.65+sign*.83,-2.02],[s-.05*sign,-1.88],[s,-1.54],[s+.025*sign,-1.16],[s,-.74],[s-.03*sign,-.45]]);
-    fence([[s-.18*sign,.50],[s-.48*sign,.575],[s-.78*sign,.58]]);
+    fence([[s-.18*sign,.50+waitingBay],[s-.48*sign,.575+waitingBay],[s-.78*sign,.58+waitingBay]]);
   }
   // One brass welcome lamp on the front gate. Cabin and snow share a warm
   // reflected pool without adding an expensive dynamic light per window.
-  const lamp=frame(-.16,.575);g.set(lamp);h.set(lamp);
+  const lamp=frame(-.16,.575+waitingBay);g.set(lamp);h.set(lamp);
   g.box(cocoa,0,.321,0,.048,.29,.048);g.box(cocoa,0,.423,0,.112,.027,.11);
   h.barrel(0xffc454,0,.501,0,.092,.132,.092,1.12,6);
-  g.barrel(teal,0,.582,0,.173,.068,.173,.31,6);g.ball(pale,0,.614,0,.098,.044,.098);
-  shadeSnow(at(-.16,.575),.38,'255,175,69',.31);
+  g.barrel(teal,0,.582,0,.173,.068,.173,.31,6);snow.set(lamp).ball(pale,0,.614,0,.098,.044,.098);
+  shadeSnow(at(-.16,.575+waitingBay),.38,'255,175,69',.31);
   // Stepping stones arrive to the right of the fire, not through it.
   for(let k=0;k<4;k++){
     const s=.29-.018*k+.02*Math.sin(k*3.6),u=-.801+.148*k;
@@ -207,7 +236,7 @@ function buildYard(root,material,lit,g,h,frame,at,obstacles,shadeSnow,RADIUS){
   for(let i=0;i<4;i++)g.box(i%2?oak:cedar,0,.048+.055*i,.025,.586,.047,.02);
   for(const s of [-1,1])g.box(0x784132,s*.279,.133,.027,.046,.282,.08);
   g.box(teal,0,.286,-.033,.667,.049,.281);
-  g.roundBox(pale,0,.311,-.033,.692,.076,.301,.037);
+  snow.set(frame(1.26,-.553)).roundBox(pale,0,.311,-.033,.692,.076,.301,.037);
   const kibble=new Facets();
   for(const isFood of [true,false]){
     const s=isFood?1.12:1.40;
@@ -225,6 +254,11 @@ function buildYard(root,material,lit,g,h,frame,at,obstacles,shadeSnow,RADIUS){
   const supply=kibble.mesh(root,'Morning kibble',material);
   frame(1.12,-.32).decompose(supply.position,supply.quaternion,supply.scale);
   supply.position.addScaledVector(at(1.12,-.32),.107);
+  // Chopping stump aligns with the workpiece and the two-handed strike.
+  g.set(frame(1.674,-1.0));
+  g.barrel(0x734029,0,.071,0,.225,.16,.22,.93,9);
+  g.barrel(0xde934c,0,.158,0,.21,.017,.209,.99,9);
+  g.barrel(0xf2c47d,0,.168,0,.162,.005,.162,1,9);
   // A split-log stack with contrasting cut ends, tucked behind the kitchen.
   g.set(frame(1.674,-1.245));
   for(let j=0;j<3;j++)for(let i=0;i<3-j;i++){
@@ -236,40 +270,3 @@ function buildYard(root,material,lit,g,h,frame,at,obstacles,shadeSnow,RADIUS){
   obstacles.push({base:at(1.674,-1.245),margin:.194});
   return supply;
 }
-
-function campFire(root,g,lit,m){
-  g.set(m);
-  g.barrel(0x6b4433,0,.013,0,.341,.018,.341,1,11);
-  for(let k=0;k<11;k++){
-    const a=turn*k/11;
-    g.chip([0x6a574b,0x896e5b,0x9e8668,0x5b4c49][k%4],.16*Math.cos(a),.051,.16*Math.sin(a),.114,.098+.016*Math.sin(k),.117,[.1,-a,.12]);
-  }
-  for(let i=0;i<4;i++)g.barrel(0x573122,0,.07+.01*i,0,.052,.269,.052,1,6,[Math.PI/2,i*.911,0]);
-  const flames=new Facets();
-  for(const [x,z,height,lean] of [[.046,.036,.211,-.12],[-.047,.037,.165,.30],[0,-.041,.277,-.18]]){
-    flames.barrel(0xfe6420,x,height*.5,z,.14,height,.113,.02,5,[0,0,lean]);
-    flames.barrel(0xffac31,x,height*.35,z+.024,.133,height*.78,.102,.02,5,[0,0,-lean]);
-    flames.chip(0xffea9c,x,height*.2,z+.044,.12,height*.5,.08);
-  }
-  // The windows share lit: isolate the tint, but keep a single flame draw.
-  const flame=flames.mesh(root,'The one campfire',lit.clone());
-  m.decompose(flame.position,flame.quaternion,flame.scale);
-  const up=new V(0,1,0).transformDirection(m);
-  const origin=flame.position.addScaledVector(up,.068).clone();
-  const base=flame.quaternion.clone(), rot=new T.Quaternion(), axis=new V(0,0,1);
-  return (seconds,fireLevel=1)=>{
-    const level=T.MathUtils.clamp(fireLevel,0,1);
-    flame.visible=level>0;
-    if(!flame.visible)return;
-    // Collapse into a broad red glow just above the split logs, not a tiny
-    // yellow candle below them. Reuse the same geometry for the embers.
-    const heat=T.MathUtils.smoothstep(level,0,.48),glow=T.MathUtils.smoothstep(level,0,.12);
-    flame.material.color.setRGB(glow,glow*(.12+.88*heat),glow*(.04+.96*heat));
-    flame.position.copy(origin).addScaledVector(up,.043*(1-heat));
-    const flicker=.997+.109*Math.sin(seconds*7.1)+.087*Math.sin(seconds*12.7);
-    const width=.53+.47*level;
-    flame.scale.set(width,.12*(1-level)+level*flicker,width);
-    flame.quaternion.copy(base).multiply(rot.setFromAxisAngle(axis,.128*level*Math.sin(seconds*5.7)));
-  };
-}
-

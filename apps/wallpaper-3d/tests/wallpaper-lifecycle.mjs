@@ -32,7 +32,31 @@ class SurfaceHolder {
  Canvas lockCanvas(){assert VirtualDisplay.live==0;posters++;return new Canvas();}
  void unlockCanvasAndPost(Canvas c){}
 }
-class WallpaperService {
+class Context {}
+class Intent {
+ static final String ACTION_SCREEN_ON="ON", ACTION_SCREEN_OFF="OFF";
+ final String action;
+ Intent(String a){action=a;}
+ String getAction(){return action;}
+}
+class IntentFilter {
+ java.util.Set<String> actions=new java.util.HashSet<>();
+ IntentFilter(String s){addAction(s);}
+ void addAction(String s){actions.add(s);}
+}
+abstract class BroadcastReceiver {abstract void onReceive(Context c,Intent i);}
+class SystemClock {static long t=10; static long uptimeMillis(){return t;}}
+class PowerManager {boolean on=true;boolean isInteractive(){return on;}}
+class WallpaperService extends Context {
+ PowerManager powerManager=new PowerManager();
+ BroadcastReceiver receiver;
+ void onCreate(){}
+ void onDestroy(){}
+ void registerReceiver(BroadcastReceiver r,IntentFilter f){
+   assert f.actions.contains("ON")&&f.actions.contains("OFF");receiver=r;
+ }
+ void unregisterReceiver(BroadcastReceiver r){assert r==receiver;receiver=null;}
+ void broadcast(boolean on){powerManager.on=on;SystemClock.t++;receiver.onReceive(this,new Intent(on?"ON":"OFF"));}
  static boolean preview;
  Engine onCreateEngine(){return null;}
  class Engine {
@@ -42,7 +66,7 @@ class WallpaperService {
   void onTouchEvent(MotionEvent e){} void onSurfaceDestroyed(SurfaceHolder s){} void onDestroy(){}
   boolean isPreview(){return preview;}
  }
- DisplayManager getSystemService(Class<DisplayManager> t){return new DisplayManager();}
+ <T>T getSystemService(Class<T> t){return t.cast(t==DisplayManager.class?new DisplayManager():powerManager);}
  WallpaperService getResources(){return this;} WallpaperService getDisplayMetrics(){return this;} int densityDpi=360;
  WallpaperService getAssets(){return this;} InputStream open(String s){return new java.io.ByteArrayInputStream(new byte[0]);}
 }
@@ -71,23 +95,39 @@ class View {static int VISIBLE=0,INVISIBLE=4;}
 class ViewGroup {void removeView(WebView w){} static class LayoutParams{LayoutParams(int w,int h){}}}
 class SnowWebView {
  static WebView last;
+ static void syncCycle(WebView v){
+   assert !v.gone&&!WallpaperService.preview;
+   v.cycle=SnowWallpaperService.currentCycle();
+ }
  static WebView create(Object o,boolean wallpaper,boolean applied,java.util.function.Consumer<WebView> exit){
   assert wallpaper&&applied!=WallpaperService.preview;
-  last=new WebView();last.exit=exit;return last;
+  last=new WebView();last.exit=exit;if(applied)syncCycle(last);return last;
  }
 }
 class WebView {
+ long cycle;
  java.util.function.Consumer<WebView> exit;
  int pauses,resumes,taps;boolean gone,hidden;
  Object getParent(){return new ViewGroup();} boolean isAttachedToWindow(){return !gone;}
- void setVisibility(int v){hidden=v==View.INVISIBLE;}
+ void setVisibility(int v){
+   assert VirtualDisplay.last.bound==null:"blank window exposed during handoff";
+   hidden=v==View.INVISIBLE;
+ }
  void onPause(){assert hidden&&!gone;pauses++;}
  void onResume(){assert !hidden&&!gone;resumes++;}
  void invalidate(){assert !gone&&!hidden;}
  void destroy(){assert !gone;gone=true;}
  void dispatchTouchEvent(MotionEvent m){assert !gone&&!hidden;taps++;}
 }
-class MotionEvent {static MotionEvent obtain(MotionEvent m){return m;} void recycle(){}}
+class MotionEvent {
+ static int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2,ACTION_CANCEL=3;
+ int action;long downTime=SystemClock.t;
+ MotionEvent(){}
+ MotionEvent(int mode){action=mode;}
+ int getActionMasked(){return action;}
+ long getDownTime(){return downTime;}
+ static MotionEvent obtain(MotionEvent m){return m;} void recycle(){}
+}
 class Canvas {int getWidth(){return 10;}int getHeight(){return 20;}void drawBitmap(Object... o){}}
 class Bitmap extends Canvas {}
 class Paint {static int FILTER_BITMAP_FLAG;Paint(int flags){}}
@@ -99,7 +139,8 @@ class Lifecycle {
   SurfaceHolder s=new SurfaceHolder();e.onSurfaceCreated(s);e.onSurfaceChanged(s,0,w,1400);return s;
  }
  public static void main(String[] args){
-  SnowWallpaperService svc=new SnowWallpaperService();WallpaperService.Engine e=svc.onCreateEngine();
+  SnowWallpaperService svc=new SnowWallpaperService();svc.onCreate();WallpaperService.Engine e=svc.onCreateEngine();
+  e.onCreate(new SurfaceHolder());
   Handler h=Handler.current;SurfaceHolder s=bind(e,700);assert VirtualDisplay.live==0;
   e.onVisibilityChanged(true);WebView orig=SnowWebView.last;assert VirtualDisplay.live==1;
   s.valid=false;e.onVisibilityChanged(false);e.onVisibilityChanged(false);
@@ -112,8 +153,29 @@ class Lifecycle {
   e.onTouchEvent(new MotionEvent());assert orig.taps==1;
   for(int i=0;i<100;i++){e.onSurfaceDestroyed(s);s=bind(e,700);}
   assert VirtualDisplay.created==1&&orig.resumes==101&&orig.pauses==101;
+  long base=orig.cycle;
+  e.onVisibilityChanged(false);e.onVisibilityChanged(true);
+  assert base==orig.cycle; // keyguard cancellation, no power event
+  MotionEvent stale=new MotionEvent();e.onTouchEvent(stale);assert orig.taps==2;
+  svc.powerManager.on=false;e.onVisibilityChanged(false);
+  assert orig.cycle==base+1&&orig.hidden;
+  svc.broadcast(false);svc.broadcast(false);e.onVisibilityChanged(true);
+  assert orig.cycle==base+1&&orig.hidden;
+  svc.broadcast(true);assert !orig.hidden&&orig.cycle==base+1;
+  e.onTouchEvent(stale);e.onTouchEvent(new MotionEvent(2));e.onTouchEvent(new MotionEvent(1));
+  assert orig.taps==2; // late DOWN, MOVE, UP must not move or tap the world
+  e.onTouchEvent(new MotionEvent());e.onTouchEvent(new MotionEvent(1));assert orig.taps==4;
+  for(int i=0;i<100;i++){
+    svc.broadcast(false);assert orig.hidden;
+    svc.broadcast(true);assert !orig.hidden;
+    assert orig.cycle==base+i+2&&VirtualDisplay.created==1;
+  }
+  e.onVisibilityChanged(false);svc.broadcast(false);svc.broadcast(true);
+  assert orig.hidden;e.onVisibilityChanged(true);assert orig.cycle==base+102&&!orig.hidden;
   e.onSurfaceDestroyed(s);h.drain();assert orig.gone&&VirtualDisplay.live==0;
+  svc.broadcast(false);svc.broadcast(true);
   s=bind(e,700);WebView cold=SnowWebView.last;assert !cold.gone&&cold!=orig;
+  assert cold.cycle==base+103;
   e.onSurfaceDestroyed(s);s=bind(e,850);assert cold.gone&&VirtualDisplay.live==1;
   WebView retry=SnowWebView.last;
   retry.exit.accept(retry);assert retry.gone&&VirtualDisplay.live==0;
@@ -126,9 +188,11 @@ class Lifecycle {
   assert VirtualDisplay.live==0&&hidden.gone&&h.task==null;
   e.onVisibilityChanged(true);assert VirtualDisplay.live==1;
   e.onSurfaceDestroyed(s);e.onDestroy();assert h.task==null&&VirtualDisplay.live==0;
-  WallpaperService.preview=true;e=svc.onCreateEngine();e.onVisibilityChanged(true);
-  s=bind(e,700);e.onSurfaceDestroyed(s);assert VirtualDisplay.live==0&&Handler.current.task==null;
-  e.onDestroy();System.out.println("PASS: 101 same-size handoffs, expiry, resize, hidden input, crash retry, fallback, picker, teardown");
+  WallpaperService.preview=true;e=svc.onCreateEngine();e.onCreate(new SurfaceHolder());e.onVisibilityChanged(true);
+  s=bind(e,700);svc.broadcast(false);svc.broadcast(true);assert SnowWebView.last.cycle==0;
+  e.onSurfaceDestroyed(s);assert VirtualDisplay.live==0&&Handler.current.task==null;
+  e.onDestroy();svc.onDestroy();assert svc.receiver==null;
+  System.out.println("PASS: 101 handoffs, 103 power cycles (paused, live, cold), overlay cancel, stale input, expiry, resize, crash retry, fallback, picker, teardown");
  }
 }`;
 const file=path.join(dir,'SnowWallpaperService.java');

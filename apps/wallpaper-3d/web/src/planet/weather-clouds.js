@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { RADIUS } from './sphere-map.js';
+export const CLOUD_BASE=2.45;
 
 // Three little banks of wind-cut paper. The gaps and outlying wisps are as
 // important as the lit tops. Baked once; never paint a canvas while running.
@@ -41,7 +42,7 @@ export function createWeatherClouds(root,baseRadius=RADIUS,relief=0){
  const count=96,centres=new Float32Array(count*3),traits=new Float32Array(count*4);
  for(let i=0;i<count;i++){
    const y=1-2*(i+.5)/count,lon=2.39996323*i+.697;
-   const radius=baseRadius+relief+2.45+.1*(i%7)/6,ring=radius*Math.sqrt(1-y*y);
+   const radius=baseRadius+relief+CLOUD_BASE+.1*(i%7)/6,ring=radius*Math.sqrt(1-y*y);
    centres.set([ring*Math.sin(lon),radius*y,ring*Math.cos(lon)],i*3);
    traits.set([1.58+1.44*(i*31%17)/16,(i*13%19)/18,i%3,i%2?1:-1],i*4);
  }

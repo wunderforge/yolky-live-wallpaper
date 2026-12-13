@@ -8,7 +8,7 @@ export function createSnowTracks(scene,map,radius){
  const cursors=[{p:new T.Vector3(),side:1},{p:new T.Vector3(),side:-1}];
  const alpine=typeof map.sample==='function',biome={};
  const marks=[new T.Color(0x516d90),new T.Color(0x535831),new T.Color(0x665b4b)];
- let mesh=null,weight=null,next=0,painted=0,lastDraw=-1,lastPrune=-1,layoutDirty=true;
+ let mesh=null,weight=null,next=0,painted=0,lastDraw=-1,lastPrune=-1,layoutDirty=true,thawed=false;
  function build(){
    const canvas=document.createElement('canvas');canvas.width=canvas.height=48;
    const c=canvas.getContext('2d');
@@ -43,7 +43,7 @@ export function createSnowTracks(scene,map,radius){
    const h=radius+map.height(anchor)+.007;
    if(!mesh)build();
    const cell=sites[next]??(sites[next]={matrix:new T.Matrix4(),at:0});
-   if(alpine){const b=map.sample(anchor,biome);cell.cover=b.grass>.54?1:b.rock>.64?2:0;}
+   if(alpine){const b=map.sample(anchor,biome);cell.cover=b.grass>.54?1:b.rock>.64?2:thawed?1:0;}
    const size=small?.118:.138;
    rot.setFromRotationMatrix(basis.makeBasis(side,anchor,forward));
    cell.matrix.compose(anchor.multiplyScalar(h),rot,scale.set(size,1,size*.89));
@@ -71,6 +71,7 @@ export function createSnowTracks(scene,map,radius){
    sites.fill(undefined);next=painted=0;lastDraw=-1;layoutDirty=true;
    if(mesh){mesh.count=0;mesh.visible=false;}
  }
- return {sample,tick,reset,get count(){return painted;}};
+ function setSeason(profile){thawed=!!profile&&profile.name!=='winter';reset();}
+ return {sample,tick,reset,setSeason,get count(){return painted;}};
 }
 

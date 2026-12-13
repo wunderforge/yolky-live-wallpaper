@@ -1,9 +1,11 @@
 import * as T from 'three';
+import {makeKnitPieces} from './alpine-knit.js';
+import {woodRound as round} from './snow-household.js';
 import {makeKindling} from './snow-chores.js';
 import { Facets } from './winter-mesh.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 const V=T.Vector3, Y=new V(0,1,0), down=new V(0,-1,0);
-const coat=0xb34838, plaid=0x8b3627, boots=0x402f2a, dark=0x243746, cuffs=0x456373, honey=0xf5af3d, cream=0xffe8ba, glove=0xb56a35;
+const cream=0xffe8ba;
 
 // A folded spread with a dark cloth cover, ivory paper and a red ribbon.
 // Each prop is a single batch, made only on its first outing.
@@ -27,9 +29,27 @@ function splitLog(actor,material){
   return g.mesh(actor,'A split log for the hearth',material);
 }
 
+// Low-poly wooden maul; handle and head follow one two-handed arc.
+// The work surface is the pale split pine at z=.427 in actor space.
+function makeSplitter(actor,material){
+  const g=new Facets();
+  g.barrel(0x9b512b,0,0,.072,.041,.397,.041,.86,7,[Math.PI/2,0,0]);
+  g.box(0x44444b,0,.026,.261,.114,.139,.115);
+  g.box(0xc6d1d7,0,-.039,.265,.044,.049,.156);
+  g.box(0xf1b668,0,.092,.259,.051,.017,.045);
+  const tool=g.mesh(actor,'Splitting maul',material);
+  const f=new Facets();
+  for(const s of [-1,1]){
+    f.chip(0xffd88c,s*.086,.025,.002,.055,.021,.069,[.4,0,s*.5]);
+    f.chip(0xd28043,s*.055,.043,.022,.034,.029,.044,[.6,s*.3,0]);
+  }
+  const chips=f.mesh(actor,'Flying pine chips',material);chips.visible=false;
+  return {tool,chips};
+}
+
 // The owner's face is intentionally iconic, not a personalised likeness.
 // The loose jacket, scarf and pom stay readable at the normal phone scale.
-export function makeOwner(root,map,material){
+export function makeOwner(root,map,material,role='owner'){
  const RADIUS=map.radius??LEGACY_RADIUS;
   const actor=new T.Group(),hips=new T.Group();actor.name='Yolky’s woodcutter';root.add(actor);actor.add(hips);
   
@@ -37,54 +57,15 @@ export function makeOwner(root,map,material){
   // moving crown in local hip space; no baked endpoint in body units.
   actor.scale.setScalar(0.638);
   const sides=[-1,1], legs=[],arms=[];
-  for(const sign of sides){
-    const leg=new Facets();
-    leg.barrel(dark,0,-.133,0,.125,.286,.13,1.14,7);
-    leg.barrel(cuffs,0,-.253,0,.136,.050,.133,1,7);
-    leg.barrel(boots,0,-.302,0,.14,.078,.141,.98,7);
-    leg.box(boots,0,-.34,.028,.13,.085,.20);
-    leg.box(0x855339,0,-.382,.03,.132,.019,.203);
+  const {limbs,trunk,face}=makeKnitPieces(role);
+  for(const {sign,leg,upper,lower} of limbs){
     const joint=leg.mesh(actor,'Snow boot '+sign,material);
     joint.position.set(.074*sign,.389,0);legs.push(joint);
-    const upper=new Facets(), lower=new Facets();
-    upper.barrel(coat,0,-.103,0,.12,.23,.132,1.12,7);
-    upper.barrel(plaid,0,-.058,0,.135,.035,.145,.99,7);
-    upper.chip(coat,0,-.015,0,.153,.148,.15);
-    lower.barrel(coat,0,-.066,0,.105,.158,.115,1.17,7);
-    lower.barrel(plaid,0,-.138,0,.117,.034,.121,1,7);
-    lower.ball(glove,0,-.188,.004,.108,.125,.12);
-    lower.ball(honey,-.031*sign,-.17,.035,.061,.082,.066);
     arms.push({a:upper.mesh(hips,'Plaid shoulder '+sign,material),b:lower.mesh(hips,'Leather mitten '+sign,material),sign});
   }
-  const trunk=new Facets();
-  trunk.barrel(coat,0,.133,0,.351,.355,.233,.857,8);
-  trunk.barrel(plaid,0,.006,0,.357,.042,.233,.982,8);
-  trunk.barrel(plaid,0,.195,0,.333,.029,.223,.978,8);
-  trunk.box(0x5e3431,0,.104,.108,.023,.28,.021);
-  for(let i=0;i<3;i++)trunk.ball(honey,0,.05+i*.078,.125,.022,.022,.023);
-  for(const k of sides)trunk.box(plaid,k*.091,.074,.098,.08,.088,.027,[0,k*.35,k*.06]);
-  trunk.barrel(honey,0,.297,.003,.338,.074,.259,1.01,8);
-  trunk.barrel(cream,0,.31,.004,.343,.025,.262,1.01,8);
-  trunk.box(honey,-.084,.223,.132,.062,.178,.037,[.08,-.08,-.21]);
-  trunk.box(cream,-.104,.154,.134,.065,.022,.043,[.08,-.08,-.21]);
   trunk.mesh(hips,'Wool check coat',material);
-  const face=new Facets();
-  face.ball(boots,0,.109,-.022,.302,.309,.285);
-  face.ball(0xe9ab7b,0,.117,.026,.278,.269,.266);
-  face.ball(0x754233,0,.043,.049,.248,.148,.203);
-  face.ball(0xf29063,0,.084,.151,.065,.052,.052);
-  for(const s of sides){
-    face.chip(0xc17e56,.127*s,.107,.013,.062,.087,.064);
-    face.ball(0x392b2a,.056*s,.123,.142,.029,.032,.027);
-    face.ball(0xe68b67,.082*s,.091,.126,.049,.029,.028);
-    face.box(0x633831,.054*s,.151,.145,.049,.014,.021,[0,0,s*.12]);
-  }
-  face.ball(0x2a737e,0,.186,-.011,.339,.222,.337);
-  face.barrel(0x248391,0,.168,-.009,.351,.068,.356,.964,13);
-  face.barrel(cream,0,.179,-.009,.353,.017,.358,1,13);
-  face.ball(honey,-.024,.315,-.029,.123,.121,.127);
   const head=face.mesh(hips,'Knitted cap and pom',material);head.position.set(0,.321,.006);
-  let sandwich=null,book=null,log=null,packet=null;
+  let sandwich=null,book=null,log=null,packet=null,splitter=null;
   function herbs(){
     const g=new Facets();
     g.roundBox(0xcb7829,0,0,0,.255,.145,.168,.028);
@@ -111,12 +92,33 @@ export function makeOwner(root,map,material){
     mesh.position.copy(start);mesh.quaternion.setFromUnitVectors(down,drive.normalize());
     mesh.scale.y=length/restLength;
   }
-  function update({clock,ownerN:n,ownerFacing:heading,walking=0,pat=0,headWorld,feet,firewood=false,stack,stackQ,stoop=0,crouch=0,grip=0,lift=0,handFood=false,activity,activityBlend=1,ownerTime=0}){
+  function update({clock,ownerN:n,ownerFacing:heading,walking=0,pat=0,headWorld,feet,firewood=false,stack,stackQ,stoop=0,crouch=0,grip=0,lift=0,handFood=false,activity,activityBlend=1,ownerTime=0,chopTime=-1,landing:pit,lean=0,drop=0,sink=0}){
     const stride=Math.min(1,walking/.5), wave=Math.sin(clock*11);
     phase+=(Math.max(0,Math.min(.2,clock-last))*walking*13.45);last=clock;
     const step=Math.sin(phase)*stride, rise=step*step*.028, pet=headWorld?Math.min(1,Math.max(0,pat)):0;
     const work=firewood||pet||handFood?0:T.MathUtils.clamp(activityBlend,0,1);
     const tend=activity==='tend'?work:0,read=activity==='read'?work:0;
+    const stock=activity==='carry-log'||activity==='tend'&&ownerTime<1.38;
+    if(stock)hands.set(0,.101,.255);
+    const u=chopTime,S=T.MathUtils.smoothstep;
+    const splitting=S(u,4.65,4.94)*(1-S(u,6.84,7.14));
+    if(splitter){splitter.tool.visible=false;splitter.chips.visible=false;}
+    if(splitting>0){
+      splitter??=makeSplitter(actor,material);
+      const {tool,chips}=splitter;
+      const hit=u<round.first+.16?round.first:round.second;
+      const lift=S(u,hit-.81,hit-.33)*(1-S(u,hit-.27,hit));
+      tool.visible=true;tool.scale.setScalar(splitting);
+      tool.position.set(0,.467+.220*lift,.167+.051*lift);
+      tool.rotation.x=-1.04*lift;
+      crouch+=splitting*(.52-.60*lift);
+      const age=u>=round.second?u-round.second:u-round.first;
+      if(age>=0&&age<.34){
+        const k=age/.34;
+        chips.visible=true;chips.position.set(0,.42+.14*4*k*(1-k),.427-.068*k);
+        chips.scale.set(1+1.7*k,1-k,1-k);
+      }
+    }
     const greet=activity==='door'?work:0,ward=activity==='ward'?work:0;
     const trade=activity==='trade'?work:0,carrying=!!actor.userData.herbs;
     const reach=trade*T.MathUtils.smoothstep(ownerTime,.78,1.86)*(1-T.MathUtils.smoothstep(ownerTime,2.81,3.76));
@@ -181,13 +183,13 @@ export function makeOwner(root,map,material){
     }
     // Handoff from both mittens to the pit. The landing coincides with
     // the visit's refuel instant; let the stick settle into the pile.
-    if(tend>.17&&ownerTime<1.90){
+    if(stock||tend>.17&&ownerTime<1.90){
       log??=splitLog(actor,material);
-      const u=T.MathUtils.clamp((ownerTime-1.28)/.34,0,1);
+      const u=activity==='tend'?T.MathUtils.clamp((ownerTime-1.28)/.34,0,1):0;
       log.position.copy(hands).applyQuaternion(hips.quaternion).add(hips.position).lerp(landing,u);
-      log.position.y+=.36*u*(1-u)-.18*(1-tend);
+      log.position.y+=.36*u*(1-u);
       log.quaternion.copy(hips.quaternion).slerp(level,u);
-      log.scale.setScalar(T.MathUtils.smoothstep(tend,.17,.88)*(1-T.MathUtils.smoothstep(ownerTime,1.62,1.90)));
+      log.scale.setScalar(stock?1:1-T.MathUtils.smoothstep(ownerTime,1.62,1.90));
       log.visible=true;
     }else if(log)log.visible=false;
     if(firewood){
@@ -195,8 +197,15 @@ export function makeOwner(root,map,material){
       if(lift===0){
         wood.position.copy(stack);wood.quaternion.copy(stackQ);
       }else{
-        wood.position.set(0,.350+.164*lift-.014*rise,.427-.168*lift).applyMatrix4(actor.matrixWorld);
+        wood.position.set(0,.350+.164*lift-.014*rise-.154*lean,.427-.168*lift+.084*lean).applyMatrix4(actor.matrixWorld);
         wood.quaternion.copy(actor.quaternion);
+      }
+      if(chopTime>=0){
+        wood.scale.setScalar(.638*(1-sink));
+        if(drop>0){
+          wood.position.lerp(pit,drop);
+          wood.position.addScaledVector(n,.05*4*drop*(1-drop));
+        }else if(sink>0)wood.position.addScaledVector(ahead,sink*.17);
       }
       hipInv.copy(hips.matrixWorld).invert();
     }
@@ -218,16 +227,22 @@ export function makeOwner(root,map,material){
       if(receive){
         mitten.set(sign*.134,hands.y-.033,hands.z-.014);wrist.lerp(mitten,receive);
       }
-      if(tend||read){
+      if(stock||tend||read){
         mitten.set(sign*.164,hands.y-.023,hands.z-.016);
         if(tend)mitten.z-=.123*T.MathUtils.smoothstep(ownerTime,1.38,2.19);
-        wrist.lerp(mitten,read||tend);
+        wrist.lerp(mitten,stock?1:read||tend);
       }
       if(sign===-1&&handFood)wrist.set(-.147,.019,.22);
       if(sign===-1&&pet>0)wrist.lerp(target,pet);
       if(grip>0){
         mitten.set(sign*.174,-.054,.004).multiplyScalar(.638).applyQuaternion(wood.quaternion).add(wood.position).applyMatrix4(hipInv);
         wrist.lerp(mitten,grip);
+      }
+      if(splitting){
+        const tool=splitter.tool;
+        mitten.set(sign*.045,0,sign*.042).applyQuaternion(tool.quaternion).add(tool.position)
+          .multiplyScalar(.638).applyMatrix4(actor.matrixWorld).applyMatrix4(hipInv);
+        wrist.lerp(mitten,splitting);
       }
       drive.subVectors(wrist,shoulder);
       const len=drive.length();

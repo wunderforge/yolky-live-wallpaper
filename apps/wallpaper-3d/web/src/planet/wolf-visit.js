@@ -13,7 +13,7 @@ const KEY='yolky.snow.ridgePass',PERIOD=1380;
 const rise=(a,start,duration)=>ease(a,start,start+duration);
 function animal(n,size,tone,pup=false){
  return {n:n.clone(),home:n,visible:true,point:new V(),rotation:new T.Quaternion(),pup,size,tone,
-    gait:0,stride:0,listen:0,down:0,alert:0,jump:0,turn:0,lean:0};
+    touched:-Infinity,gait:0,stride:0,listen:0,down:0,alert:0,jump:0,turn:0,lean:0};
 }
 function crossingPrey(kind){
  const stag=kind==='deer';
@@ -90,7 +90,8 @@ export function createWolfVisit(scene,map,landscape){
  scene.add(family.root,roam.root);
  const cache={},planet=new T.Sphere(new V(),R),sphere=new T.Sphere(new V(),.3),intersection=new V(),eye=new V();
  const brush=territory?.brush??[map.toN([-177,-4.9]),map.toN([-158,-17.1])];
- let mode=null,last=-1,spent=-1,clock=0,age=0,lookAt=-100,probed=-1,lead=0,hold=0,alpha=1;
+ let mode=null,last=-1,spent=-1,clock=0,age=0,probed=-1,lead=0,hold=0,alpha=1;
+ let startled=-1;
  let prey=null,kind='',caught=false,huntDistance=0,preyDistance=0,fall=0,quarryFade=1;
  let familyShown=true,roamShown=true,together=true;
  try{spent=Number(globalThis.localStorage?.getItem(KEY)??-1);}catch{}
@@ -109,10 +110,11 @@ export function createWolfVisit(scene,map,landscape){
  function home(){
    leavePrey();
    v.encounter='den';v.visible=v.targetable=true;v.n=pack[0].n;
-   phase('rest');lead=0;alpha=1;v.noticed=-1;lookAt=-100;
+   for(const a of pack)a.touched=-Infinity;
+   phase('rest');lead=0;alpha=1;v.noticed=-1;
  }
  function begin(what,progress,wait){
-   v.encounter=kind=what;v.visible=true;v.departedBy=null;
+   v.encounter=kind=what;v.visible=true;startled=-1;v.departedBy=null;
    lead=progress;hold=wait;
    if(kind==='porch')phase(lead>=1?'listen':'approach');
    else{
@@ -127,18 +129,27 @@ export function createWolfVisit(scene,map,landscape){
    if(mode){phase('away');v.visible=v.targetable=false;alpha=0;}
    else{phase('return');v.encounter='den';v.targetable=false;}
  }
- function shoo(who='tap'){
+ function shoo(who='tap',index=-1){
    if(v.encounter==='den'||!v.targetable||(who!=='tap'&&kind!=='porch'))return false;
-   phase('startle');v.targetable=false;v.departedBy=who;
+   startled=index;phase('startle');v.targetable=false;v.departedBy=who;
    if(prey&&!caught)quarry.stage='escape';
    return true;
  }
  function interact(){
    if(probed<0&&v.encounter!=='den')return shoo();
    const i=probed<0?0:probed;probed=-1;
-   if(i<2&&v.encounter!=='den')return shoo();
-   if(!pack[i].visible||clock-lookAt<.8)return false;
-   v.noticed=i;lookAt=clock;
+   return tapIndex(i);
+ }
+ function tapIndex(i){
+   if(i===pack.length&&prey?.root.visible&&quarry.visible&&!caught){
+     // A touch on the quarry lets it break clear; neither wolf flinches.
+     return shoo('tap',i);
+   }
+   const a=pack[i];
+   if(!a?.visible)return false;
+   if(i<2&&v.encounter!=='den')return shoo('tap',i);
+   if(clock-a.touched<.5)return true;
+   v.noticed=i;a.touched=clock;
    if(v.encounter==='den'&&v.stage!=='depart'&&v.stage!=='return')phase('notice');
    return true;
  }
@@ -146,9 +157,8 @@ export function createWolfVisit(scene,map,landscape){
    const a=pack[i],f=clock*.92+i*3.7;
    const transit=i<2&&(v.stage==='depart'||v.stage==='return');
    const u=transit?(v.stage==='depart'?age:1.82-age):0;
-   const selected=v.noticed===i;
-   const elapsed=clock-lookAt-(selected?0:.27+.13*i);
-   const answer=rise(elapsed,0,.44)*(1-rise(elapsed,selected?4.3:2.7,1.3));
+   const elapsed=clock-a.touched;
+   const answer=rise(elapsed,0,.44)*(1-rise(elapsed,4.3,1.3));
    const awake=rise(u,0,.52);
    const young=a.pup&&dark>.35;
    const period=young?29:51;
@@ -157,9 +167,9 @@ export function createWolfVisit(scene,map,landscape){
    const restless=young?glance:glance*dark*(i===2?.98:.55);
    a.visible=true;a.n.copy(a.home);
    if(transit)a.n.lerp(brush[i],ease(u,.57,1.76)).normalize();
-   a.down=1-Math.max(awake,selected?answer:answer*.28,restless,i===2?.35*dark:0);
+   a.down=1-Math.max(awake,answer,restless,i===2?.35*dark:0);
    a.listen=Math.max(glance,answer);
-   a.alert=Math.max(.13*glance,answer*(selected?1:.67))*(1-awake);
+   a.alert=Math.max(.13*glance,answer)*(1-awake);
    a.jump=young?Math.abs(Math.sin(8*cycle))*glance*(1-answer)*.68:0;
    a.turn=.22*Math.sin(f*.69)+.32*a.listen*Math.cos(f);
    a.stride=12*u;a.gait=transit?ease(u,.46,.83):0;a.lean=0;
@@ -207,13 +217,18 @@ export function createWolfVisit(scene,map,landscape){
    }
    alpha=ease(lead,0,.28);
    for(let i=0;i<2;i++){
-     const a=pack[i],offset=age-i*.095;
+     const a=pack[i],other=startled>=0&&i!==startled;
+     const offset=age-(other?.38:i*.095);
      const turn=v.stage==='retreat'?PI*ease(offset,0,.55):0;
      const pace=dt?Math.min(1,Math.abs(lead-prev)/(.28*dt)):0;
      const listen=v.stage==='listen'?ease(offset,0,.47)*ease(hold-age,0,.41):0;
-     const flinch=v.stage==='startle'?Math.sin(PI*clamp(offset/.29,0,1)):0;
-     a.stride=lead*(i?12.2:9.8)+turn*1.45;
-     march(a,porch[i],lead,turn,pace,listen,flinch,clock+i*4.43);
+     const flinch=v.stage==='startle'&&(startled<0||i===startled)?Math.sin(PI*clamp(offset/.29,0,1)):0;
+     // Two separate tracks. The companion looks over first, then follows.
+     const lag=v.stage==='retreat'&&other?.15*rise(age,.37,.45)*ease(lead,0,.55):0;
+     const distance=Math.min(1,lead+lag);
+     a.stride=distance*(i?12.2:9.8)+turn*1.45;
+     march(a,porch[i],distance,turn,pace,listen,flinch,clock+i*4.43);
+     if(other&&v.stage==='startle')a.turn=(i?1:-1)*.36*rise(age,0,.35);
    }
    v.targetable=alpha>.8&&(v.stage==='approach'||v.stage==='listen');
  }
@@ -246,12 +261,18 @@ export function createWolfVisit(scene,map,landscape){
    lead+=dt;
    const follow=clamp((huntDistance-.91)/.93,0,1);
    for(let i=0;i<2;i++){
-      const a=pack[i],distance=huntDistance-i*(.868+.08*Math.sin(follow*PI));
-      const turn=v.stage==='retreat'?PI*ease(age-i*.07,0,.53):0;
-      const jump=v.stage==='catch'&&!i?Math.sin(PI*clamp(age/.37,0,1)):v.stage==='startle'?Math.sin(PI*clamp(age/.38,0,1)):0;
+      const a=pack[i],other=startled>=0&&i!==startled;
+      // On a single-file path the rear wolf must make space first. Do not
+      // move the front wolf back into its companion when the leader is hit.
+      const gap=.868+.08*Math.sin(follow*PI);
+      const lag=v.stage==='retreat'&&startled>=0&&!i?.23*rise(age,.45,.39)*ease(huntDistance,.9,1.48):0;
+      const distance=huntDistance-i*gap+lag;
+      const turn=v.stage==='retreat'?PI*ease(age-(other?.31:i*.07),0,.53):0;
+      const jump=v.stage==='catch'&&!i?Math.sin(PI*clamp(age/.37,0,1)):v.stage==='startle'&&(startled<0||i===startled)?Math.sin(PI*clamp(age/.38,0,1)):0;
       a.stride=distance*(i?17.9:16.5)+turn;
       march(a,pass,distance/passSpan,turn,dt?Math.min(1,Math.abs(huntDistance-prior)/(.59*dt)):0,
           (v.stage==='scent'||(i&&v.stage==='catch'))?1:0,jump,clock+4*i);
+      if(other&&v.stage==='startle')a.turn=(i?1:-1)*.36*rise(age,0,.35);
       if(v.stage==='catch'&&!i)a.lean=rise(age,.19,.28)*(.83+.13*Math.sin(age*8))*(1-rise(age,3.01,.56));
    }
    v.targetable=!gone;
@@ -301,9 +322,9 @@ export function createWolfVisit(scene,map,landscape){
    for(let i=0;i<5;i++){
      if(territory&&(i>=2||v.encounter==='den'&&!['depart','return'].includes(v.stage))){
        if(trails[i]>0){
-         if(v.noticed!==i||clock-lookAt>4.3)trails[i]+=dt;
+         if(clock-pack[i].touched>4.3)trails[i]+=dt;
          if(trails[i]>=13.4){trails[i]=0;begins[i]=clock+23+11*i+7*Math.sin(clock*.13+i);}
-       }else if(clock>=begins[i]&&v.denNight>.46&&clock-lookAt>5.4&&
+       }else if(clock>=begins[i]&&v.denNight>.46&&clock-pack[i].touched>5.4&&
             (i>=2||!trails[1-i])&&(i<3||!trails[7-i]))trails[i]=.001;
      }
      if(i>=2||v.encounter==='den')denPose(i,v.denNight);
@@ -335,6 +356,20 @@ export function createWolfVisit(scene,map,landscape){
     family.root.visible=familyShown;
     roam.root.visible=!together&&roamShown&&pack[0].visible;
  }
+ // The family draw order is not pack order: the residents precede the
+ // travelling pair. Resolve identity via actor rather than instanceId.
+ function pick(raycaster){
+   const residents=family.pick(raycaster),visitors=roam.pick(raycaster);
+   const nearest=visitors&&(!residents||visitors.distance<residents.distance)?visitors:residents;
+   let candidate=nearest?{distance:nearest.distance,index:pack.indexOf(nearest.actor)}:null;
+   if(prey?.root.visible&&quarry.visible&&!caught&&v.targetable){
+     const h=raycaster.intersectObject(prey.root,true)[0];
+     if(h&&(!candidate||h.distance<candidate.distance))candidate={distance:h.distance,index:pack.length};
+   }
+   if(!candidate)return null;
+   if(cave?.visible&&raycaster.intersectObject(cave,false)[0]?.distance<candidate.distance)return null;
+   return candidate;
+ }
  const coverRay=new T.Raycaster(),hits=[];
  function hit(ray){
    let nearest=Infinity;probed=-1;
@@ -362,5 +397,5 @@ export function createWolfVisit(scene,map,landscape){
    if(kind==='wolf')return territory.porchView.clone();
    return pass[0].clone().lerp(pass[1],.52).normalize();
  }
- return {update,hit,shoo,interact,tap:interact,cull,resetPreview,reviewView,state:()=>v};
+ return {update,pick,tapIndex,hit,shoo,interact,tap:interact,cull,resetPreview,reviewView,state:()=>v};
 }

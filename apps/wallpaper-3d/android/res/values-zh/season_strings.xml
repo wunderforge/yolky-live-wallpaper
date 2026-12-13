@@ -1,0 +1,8 @@
+<resources>
+    <string name="season_lab">墨尔本时节 · 模拟天气</string>
+    <string name="lab_auto">自动</string>
+    <string name="lab_spring">春</string>
+    <string name="lab_summer">夏</string>
+    <string name="lab_autumn">秋</string>
+    <string name="lab_winter">冬</string>
+</resources>

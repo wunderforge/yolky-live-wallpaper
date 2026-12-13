@@ -7,4 +7,7 @@
     <string name="alpine_bears">背面林谷的熊一家</string>
     <string name="alpine_traveller">马车商人来访</string>
     <string name="alpine_traveller_camp">旅人的背面营火</string>
+    <string name="alpine_camp_setup">旅人扎营</string>
+    <string name="alpine_camp_tend">旅人添柴</string>
+    <string name="alpine_camp_pack">旅人熄火收营</string>
 </resources>

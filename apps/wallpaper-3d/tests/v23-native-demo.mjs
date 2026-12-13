@@ -11,6 +11,6 @@ for(const name of ['keys','wx','sky','alpine']){
 assert.match(bridge,/&world=alpine&quality=/);
 for(const language of ['values','values-zh']){
  const s=file('android/res/'+language+'/alpine_strings.xml','utf8');
- for(const key of ['review_alpine','alpine_overview','alpine_bakery','alpine_walk','alpine_shore','alpine_bears','alpine_traveller','alpine_traveller_camp'])assert.ok(s.includes('name="'+key+'"'));
+ for(const key of ['review_alpine','alpine_overview','alpine_bakery','alpine_walk','alpine_shore','alpine_bears','alpine_traveller','alpine_traveller_camp','alpine_camp_setup','alpine_camp_tend','alpine_camp_pack'])assert.ok(s.includes('name="'+key+'"'));
 }
 console.log('PASS all Android weather, astronomy and Alpine scene options reach their actual WebView modes');

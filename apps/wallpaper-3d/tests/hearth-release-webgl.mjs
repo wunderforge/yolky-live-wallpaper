@@ -1,5 +1,6 @@
 // Usage: node tests/hearth-release-webgl.mjs baseline [web-root]
 //        node tests/hearth-release-webgl.mjs candidate [web-root]
+//        node tests/hearth-release-webgl.mjs wood [web-root]
 // Isolated SwiftShader submission work, not device frame time or battery life.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 
 const [mode,root]=process.argv.slice(2);
-assert.ok(['baseline','candidate','check'].includes(mode));
+assert.ok(['baseline','candidate','check','wood'].includes(mode));
 const web=path.resolve(root||(mode==='baseline'?path.join(os.homedir(),'Yolky Snow Trial/dist-snow-v17'):'dist/web'));
 const proof=path.resolve('dist/hearth-proof',mode);
 fs.mkdirSync(proof,{recursive:true});
@@ -36,6 +37,17 @@ function exercise(p,mode){
      row.range=hi-lo;
    }
    rows.push(row);return row;
+ }
+ if(mode==='wood'){
+   p.review('chores');p.weather('clear');
+   sample('before');
+   let prior=0;
+   for(const [label,t] of [['raise',5.25],['chips',5.67],['carry',10.34],['lower',12.78],['place',13.18],['flame',14.34],['leave',15.72],['inside',16.82]]){
+     const end=Math.round(t*60);p.advanceAt(end-prior,60);prior=end;sample(label);
+   }
+   p.review('hearth');
+   for(let i=0;i<110;i++){p.advanceAt(12,60);sample('low'+i,false);}
+   return {frames,rows,viewport:[canvas.width,canvas.height]};
  }
  sample('open');p.advance(60);sample('open1',false);
  p.review('sleep');sample('sleep');
@@ -89,7 +101,7 @@ const server=http.createServer((req,res)=>{
 await new Promise(k=>server.listen(0,'127.0.0.1',k));
 const shell=process.env.CHROME_HEADLESS_SHELL||path.join(os.homedir(),'AppData/Local/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-win64/chrome-headless-shell.exe');
 try{
- const child=spawn(shell,['--headless','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+fs.mkdtempSync(path.join(proof,'profile-')),'--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=678,1428','--dump-dom','http://127.0.0.1:'+server.address().port+'/?quality=snowWall&native=1&preview=1&proof=1'],{windowsHide:true,timeout:120000,stdio:['ignore','ignore','pipe']});
+ const child=spawn(shell,['--headless','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+fs.mkdtempSync(path.join(proof,'profile-')),'--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=678,1428','--dump-dom','http://127.0.0.1:'+server.address().port+'/?quality=snowWall&native=1&preview=1&proof=1'+(mode==='wood'?'&world=alpine':'')],{windowsHide:true,timeout:120000,stdio:['ignore','ignore','pipe']});
  let stderr='';child.stderr.on('data',v=>stderr+=v);
  await new Promise((ok,fail)=>{child.once('error',fail);child.once('close',ok);});
  assert.ok(report,stderr.slice(-1200)||'Renderer did not return evidence');assert.ok(!report.error,report.error);
@@ -99,6 +111,21 @@ try{
  fs.writeFileSync(path.join(proof,'trace.json'),JSON.stringify({js,bundleHash,viewport,rows},null,2));
  console.log(js,bundleHash,viewport);
  console.table(rows.filter(r=>r.range!==undefined).map(({label,action,dogVisible,draws,triangles,owner,range})=>({label,action,dogVisible,draws,triangles,owner,range:Math.round(range)})));
+ if(mode==='wood'){
+   const [before,raise,chips,carry,lower,place,flame,leave,inside]=rows;
+   assert.deepEqual([raise,chips,carry,lower,place,flame,leave].map(x=>x.day.hearth.ownerActivity),
+     ['split','split','carry','tend','tend','tend','return']);
+   assert([raise,chips,carry,lower,place,flame,leave].every(x=>x.owner));
+   assert([before,raise,chips,carry,lower].every(x=>x.day.hearth.fuel===0));
+   assert(place.day.hearth.fuel>.7&&place.day.hearth.flame<.1);
+   assert(flame.day.hearth.flame>.55&&inside.day.hearth.flame>.8&&!inside.owner);
+   assert(rows.slice(0,9).every(x=>x.range>35));
+   const low=rows.slice(9).map(x=>x.day.hearth);
+   assert(low.some(h=>h.ownerActivity==='carry-log')&&low.some(h=>h.ownerActivity==='tend'));
+   assert(low.some(h=>h.flame===0)&&low.some(h=>h.flame>.68));
+   assert.equal(low.filter((h,i)=>i&&h.fuel>low[i-1].fuel+.5).length,1);
+   console.log('PASS Alpine native preview: split, chips, carry, placement, fire rise and empty return; independent low-fire response');
+ }else{
  const [first,second,sleep,idle,pan,twist]=rows;
  for(const r of rows.filter(r=>r.range!==undefined))assert.ok(r.range>35,r.label+' blank');
  assert.ok(first.dogVisible&&second.dogVisible&&sleep.dogVisible&&idle.dogVisible);
@@ -146,5 +173,6 @@ try{
    }
  }
  console.log('PASS',mode);
+ }
 }finally{server.close();}
 

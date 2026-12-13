@@ -1,11 +1,17 @@
 // One persistent deadline per resident; no queue of missed events. Wall time
 // advances a nap or indoor rest, never a movement, gesture or animal encounter.
+// The split, pickup, optional handoff and return all use visible chore time,
+// never elapsed lock-screen time. Rendering and inventory share these beats.
+export const woodRound=Object.freeze({
+ first:5.56,second:6.65,pickup:7.14,leave:9.16,porch:11.52,
+ deposit:13.12,back:14.40,dryEnd:13.36,end:16.24
+});
 export function household({store,random,proof,now}){
  const key='yolky.snow.household.v12';
  const epoch=()=>((now?.()??new Date()).getTime()/1000);
  const boot=epoch();
  let sceneAge=0,seconds=boot,extra=0,resumed=0,lastGap=-Infinity;
- let mode='inside',age=0,trips=0,woodTrips=0,together=0;
+ let carrying=false,mode='inside',age=0,trips=0,woodTrips=0,together=0;
  let deadline=0,rest=0,wake=0,nap=0,logs=0;
  let lastDrink=boot-180,excursions=0,outingDebt=0,invited=false;
  function save(){
@@ -29,7 +35,7 @@ export function household({store,random,proof,now}){
    // Leave enough headroom to avoid pushing an invitation past two hours.
    rest=3600+(logs?2880:3600)*random();deadline=seconds+rest;save();
  }
- function setMode(m){mode=m;age=0;}
+ function setMode(m){mode=m;age=0;carrying=false;}
  function inside(){
    if(mode==='inside')return;
    if(mode==='wood')woodTrips++;if(invited||mode==='enter'){together++;logs=0;}else logs=1;
@@ -42,7 +48,7 @@ export function household({store,random,proof,now}){
    else seconds=Math.max(boot+sceneAge,seconds,epoch());
    if(seconds-before>=5){resumed++;lastGap=sceneAge;}
    if(!pausedByTouch)age+=dt;
-   if(mode==='wood'&&age>=12)inside();
+   if(mode==='wood'&&age>=(carrying?woodRound.end:woodRound.dryEnd))inside();
  }
  function readyToWork(isNap){
    if(mode!=='inside'||seconds<deadline||invited)return;
@@ -75,6 +81,7 @@ export function household({store,random,proof,now}){
  load();if(!deadline)schedule();
  return {
    reset(){setMode('inside');invited=false;},advance,readyToWork,choose,went,sleep,up,setMode,inside,
+   carryBundle(value){carrying=value;},get carrying(){return carrying;},
    invite(){invited=true;},get mode(){return mode;},get age(){return age;},get debt(){return outingDebt;},
    get seconds(){return seconds;},get due(){return wake>0&&seconds>=wake;},get nap(){return nap;},get remaining(){return Math.max(0,wake-seconds);},
    get spaced(){return sceneAge-lastGap<50;},

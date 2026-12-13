@@ -42,6 +42,18 @@ function frame(target,seconds,lodgeN,outQuaternion,camera){
  return outQuaternion.setFromRotationMatrix(look).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-pitch));
 }
 
+function cruxGuide(){
+ const a=source(12.443311*15,-63.099092),g=source(12.519429*15,-57.113212);
+ const b=source(12.795359*15,-59.688764),d=source(12.252427*15,-58.748928);
+ const v=(p,q,t)=>p.clone().lerp(q,t).normalize().multiplyScalar(.998);
+ const lines=[];
+ for(const [p,q] of [[a,g],[d,b]])for(const [x,y] of [[.15,.36],[.40,.60],[.64,.85]])lines.push(v(p,q,x),v(p,q,y));
+ const line=new T.LineSegments(new T.BufferGeometry().setFromPoints(lines),new T.LineBasicMaterial({
+  color:0xa6cce9,opacity:.45,transparent:true,depthWrite:false,depthTest:true,toneMapped:false,fog:false
+ }));
+ line.name='Southern Cross finder';line.renderOrder=-96;return line;
+}
+
 function horizontal(v,rotation,axes){
  const p=v.clone().applyQuaternion(rotation);
  return {altitude:Math.asin(p.dot(axes.up))/rad,azimuth:(Math.atan2(p.dot(axes.east),p.dot(axes.north))/rad+360)%360,direction:p.toArray()};
@@ -169,6 +181,12 @@ function meteor(uniforms){
  return trail;
 }
 
+// Outside this shell, opacity belongs to the intersected cloud/terrain geometry.
+// Smoothly remove only the airborne diffuse effect while crossing the cloud tops.
+export function atmosphereAt(distance,cloudBase){
+ return 1-T.MathUtils.smoothstep(distance,cloudBase-.65,cloudBase+.20);
+}
+
 export function createMelbourneSky(root,camera,lodgeN){
  const axes=melbourneBasis(lodgeN),orient=orientation(axes),sphere=new T.Group();
  const uniforms={light:{value:0},time:{value:0},dpi:{value:1},haze:{value:0},flight:{value:new T.Vector4()},flash:{value:0}};
@@ -177,16 +195,17 @@ export function createMelbourneSky(root,camera,lodgeN){
  field.renderOrder=-97;band.renderOrder=-98;trail.renderOrder=-96;
  sphere.add(field,band,trail);root.add(sphere);
  sphere.scale.setScalar(camera.far*.86);
- let last=NaN;
- function update(t,rhythm,weather,getStats=false,sky){
+ let last=NaN,guide;
+ function update(t,rhythm,weather,getStats=false,sky,showCrux=false,atmosphere=1){
    const second=rhythm?.second,dark=T.MathUtils.smoothstep(rhythm?.dark??0,.34,.97);
-   // Snow clouds are individual objects, not an opaque sheet. Keep the
-   // gaps readable in ordinary snow while an actual whiteout hides the sky.
-   const overcast=.65*(weather?.cloud??0)+.35*(weather?.snow??0);
-   const transmission=(1-.65*overcast)*(1-T.MathUtils.smoothstep(overcast,.62,.995));
-   const moon=sky?.lunar?.up>0?(1-Math.cos(tau*sky.cycle))*.5*sky.lunar.up:0;
+   // Implicit airborne snow scatters light but isn't an opaque dome.
+   // The cloud-bank atlas composites over the stars along its own silhouette.
+   const overcast=atmosphere*(.65*(weather?.cloud??0)+.35*(weather?.snow??0));
+   const transmission=(1-.65*overcast)*(1-.47*T.MathUtils.smoothstep(overcast,.62,1));
+   const moon=sky?.lunar?.up>0?atmosphere*(1-Math.cos(tau*sky.cycle))*.5*sky.lunar.up:0;
    const light=dark*transmission;
    sphere.visible=Number.isFinite(second)&&light>.012;
+   if(guide)guide.visible=false;
    if(!sphere.visible&&!getStats)return;
    if(!Number.isFinite(second))return null;
    sphere.position.copy(camera.position);
@@ -194,7 +213,8 @@ export function createMelbourneSky(root,camera,lodgeN){
    uniforms.light.value=light*(1-.20*moon);
    uniforms.haze.value=light*(1-.35*overcast)*(1-.72*moon);
    uniforms.time.value=t%628.31853;
-   band.visible=uniforms.haze.value>.05;
+   band.visible=uniforms.haze.value>.012;
+   if(showCrux&&sphere.visible){if(!guide){guide=cruxGuide();sphere.add(guide);}guide.visible=true;}
    // Use elapsed animation time for subsecond movement even with a 1 Hz clock.
    const slot=Math.floor(t/113),seed=Math.imul(slot+3271,0x9e3779b1)>>>0;
    const progress=(t-slot*113-14-(seed%79))/.84;
@@ -205,7 +225,7 @@ export function createMelbourneSky(root,camera,lodgeN){
      uniforms.flash.value=Math.sin(progress*Math.PI)*light;
    }
    if(getStats)return {visible:sphere.visible,stars:field.geometry.attributes.position.count,
-    light:uniforms.light.value,milkyWay:uniforms.haze.value,meteor:trail.visible,
+    light:uniforms.light.value,milkyWay:uniforms.haze.value,meteor:trail.visible,guide:guide?.visible??false,atmosphere,
     crux:horizontal(cross,sphere.quaternion,axes),galacticCentre:horizontal(centre,sphere.quaternion,axes)};
  }
  return {update};

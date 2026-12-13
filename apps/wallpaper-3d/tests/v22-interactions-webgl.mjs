@@ -7,8 +7,9 @@ import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 const bench=process.argv.find(s=>s.startsWith('--bench='))?.slice(8);
 const skyLock=process.argv.includes('--sky-lock')||process.argv.includes('--sky-lock-baseline');
-const alpine=skyLock||process.argv.includes('--alpine');
-const web=path.resolve(bench||process.env.YOLKY_WEB_ROOT||'dist/web'),output=path.resolve(skyLock?(process.argv.includes('--sky-lock-baseline')?'dist/v27-sky-baseline':'dist/v27-sky-lock'):alpine?'dist/v23-interactions':'dist/v22-interactions');
+const wildlife=process.argv.includes('--v28-wildlife');
+const alpine=skyLock||wildlife||process.argv.includes('--alpine');
+const web=path.resolve(bench||process.env.YOLKY_WEB_ROOT||'dist/web'),output=path.resolve(process.env.YOLKY_PROOF_OUT||(process.argv.includes('--dec13')?(process.argv.includes('--sky-lock-baseline')?'dist/v31-sky-baseline':'dist/v31-sky-proof'):wildlife?'dist/v28-wildlife-proof':skyLock?(process.argv.includes('--sky-lock-baseline')?'dist/v27-sky-baseline':'dist/v27-sky-lock'):alpine?'dist/v23-interactions':'dist/v22-interactions'));
 fs.mkdirSync(output,{recursive:true});
 function run(p){
  const cv=document.querySelector('#atlas'),results={},shots={};let id=34;
@@ -19,15 +20,53 @@ function run(p){
    const degrees=180/Math.PI;
    const [x,y,z]=p.air().sun.solar;
    const at=(a,b,c)=>p.angle(Math.atan2(a,c)*degrees,Math.asin(b)*degrees);
-   const shot=(name)=>{shots[name]=p.draw().split(',')[1];results[name]={sky:p.air().stars,weather:p.state().weather,draws:window.__snowPerf().draws};};
+   const shot=(name)=>{shots[name]=p.draw().split(',')[1];const air=p.air();results[name]={sky:air.stars,backdrop:air.backdrop,weather:p.state().weather,draws:window.__snowPerf().draws};};
    p.weather('auto');at(x,y,z);shot('live-daylight');
    at(-x,-y,-z);shot('live-night-snow');
    p.weather('clear');shot('live-night-clear');
    p.weather('heavy');shot('live-night-whiteout');
    p.review('sky-winter-core');shot('clear-winter-sky');
+   if(new URLSearchParams(location.search).has('dec13')){
+     p.review('');p.civilClock(Date.parse('2026-12-13T20:05:00+11:00'));p.advanceAt(1,30);p.draw();
+     const altitude=p.air().sun.altitude;results.reportedSolarAltitude=altitude;
+     require(altitude>3,'report time should still be before actual sunset');
+     const [rx,ry,rz]=p.air().sun.solar;
+     at(-rx,-ry,-rz);p.zoom(0);p.weather('auto');shot('dec13-2005-auto');
+     p.weather('clear');shot('dec13-2005-clear');
+     p.weather('light');shot('dec13-2005-light');
+     require(results['dec13-2005-auto'].sky.visible===!baseline&&results['dec13-2005-auto'].weather.state==='heavy','reported snowstorm no longer globally switches off night sky');
+     if(!baseline){
+       const heavy=results['dec13-2005-auto'].sky, clear=results['dec13-2005-clear'].sky,light=results['dec13-2005-light'].sky;
+       require(heavy.atmosphere===0&&heavy.milkyWay===clear.milkyWay&&heavy.light===light.light,'outside the clouds weather must not tint empty space');
+       require(results['dec13-2005-auto'].backdrop===results['dec13-2005-clear'].backdrop,'outer sky backdrop itself must not be weather-tinted');
+       const skyPixels=mode=>{p.weather(mode);p.draw();const image=document.createElement('canvas');image.width=cv.width;image.height=Math.floor(cv.height*.13);const c=image.getContext('2d',{willReadFrequently:true});c.drawImage(cv,0,0);return c.getImageData(0,0,image.width,image.height).data;};
+       const clearPixels=skyPixels('clear'),stormPixels=skyPixels('heavy');
+       let changed=0,lit=0;const tone=clearPixels.slice(0,3);
+       for(let i=0;i<clearPixels.length;i+=4){
+         if(tone.some((x,j)=>Math.abs(x-clearPixels[i+j])>12))lit++;
+         if(tone.some((_,j)=>Math.abs(clearPixels[i+j]-stormPixels[i+j])>2))changed++;
+       }
+       results.openSkyPixels={changed,lit,total:clearPixels.length/4};
+       require(lit>=12&&changed===0,'outer-space comparison '+JSON.stringify(results.openSkyPixels));
+       for(const vx of [.05,.35,.7,1]){p.zoom(vx);p.weather('clear');p.draw();const open=p.air().stars;
+         for(const mode of ['light','heavy','auto','clear']){p.weather(mode);p.draw();const snow=p.air().stars;
+           require(snow.visible&&(mode==='clear'||snow.atmosphere===0?snow.milkyWay===open.milkyWay:snow.milkyWay<=open.milkyWay),'zoom, cloud shell and transmission should agree');
+         }
+       }
+     }
+     require(results['dec13-2005-clear'].sky.visible&&results['dec13-2005-clear'].sky.milkyWay>.6,'local night opens despite Melbourne daylight');
+     require(results['dec13-2005-light'].sky.visible&&results['dec13-2005-light'].sky.milkyWay>.18,'openings in light snow still render the Milky Way');
+     p.civilClock(Date.parse('2026-12-13T22:30:00+11:00'));p.advanceAt(1,30);p.draw();
+     const [u,v,w]=p.air().sun.solar;at(-u,-v,-w);p.weather('auto');shot('dec13-live-auto');p.weather('clear');shot('dec13-live-2230');
+     require(results['dec13-live-2230'].sky.visible&&!results['dec13-live-2230'].sky.guide,'ordinary clear night has real stars without guide');
+     p.review('sky-tonight');shot('dec13-crux-finder');
+     require(results['dec13-crux-finder'].sky.visible&&!!results['dec13-crux-finder'].sky.guide===!baseline,'the real Southern Cross should be findable');
+     require(results['dec13-crux-finder'].sky.galacticCentre.altitude<0,'summer preview must not fake visible galaxy core');
+     return {results,shots};
+   }
    require(results['live-night-snow'].weather.state==='light','Did not reproduce snow at screenshot time');
    require(!results['live-daylight'].sky.visible,'Do not draw stars in daylight');
-   require(results['live-night-clear'].sky.visible&&!results['live-night-whiteout'].sky.visible,'Clear/whiteout switching');
+   require(results['live-night-clear'].sky.visible&&results['live-night-whiteout'].sky.visible===!baseline,'Clear/whiteout switching');
    require(results['clear-winter-sky'].sky.visible,'Preview still uses real July positions');
    if(!baseline){
      const snow=results['live-night-snow'].sky,clear=results['live-night-clear'].sky;
@@ -45,6 +84,33 @@ function run(p){
  };
  const shot=k=>{shots[k]=p.draw().split(',')[1];};
  const needed=(truth,label)=>{if(!truth)throw Error(label);};
+ if(new URLSearchParams(location.search).has('wildlife')){
+   // No den review or encounter forced. Rotate to the actual far riverbank.
+   p.civilClock(Date.parse('2026-12-13T12:32:00+11:00'));
+   p.weather('clear');p.angle(177.51,-31.93);p.zoom(.54);p.advanceAt(8,20);shot('riverbank');
+   const w=p.state().wolf;
+   needed(w.encounter==='den'&&w.count===5,'unexpected live pack '+w.encounter+' / '+w.count);
+   needed(w.pack.filter(a=>a.pup).length===2,'missing pups');
+   results.normal={count:w.count,night:w.denNight,clicks:[]};
+   for(const index of [3,1,4,0,2]){
+     const key='wolf:'+index,xy=evidence(key);
+     needed(xy,key+' offscreen');click(xy);
+     needed(p.reactions().last===key,key+' hit '+p.reactions().last);
+     p.advanceAt(11,20);shot('respond-'+index);
+     const {noticed,pack}=p.state().wolf;
+     needed(noticed===index&&pack[index].alert>.98,key+' did not respond');
+     needed(pack.every((a,i)=>i===index||a.alert<.14),'synchronized flinch');
+     results.normal.clicks.push({key,xy,alerts:pack.map(a=>a.alert)});
+     p.advanceAt(117,20);p.draw();
+   }
+   p.review('wolf');p.advanceAt(10,20);p.draw();
+   const visitor=evidence('wolf:1');needed(visitor,'missing second visitor');
+   click(visitor);p.advanceAt(5,20);shot('visitor');
+   const pair=p.state().wolf.pack;
+   needed(pair[1].jump>.7&&pair[0].jump===0,'paired flinch or no visitor reaction');
+   results.pair=pair.slice(0,2).map(a=>a.jump);
+   return {results,shots};
+ }
  if(new URLSearchParams(location.search).has('bench')){
    p.weather('clear');
    results.idle=p.profile('idle',64);
@@ -109,8 +175,14 @@ function run(p){
    const prev=p.state().greeting.count;
    click(xy);const stages=[];
    for(let i=0;i<17;i++){p.advance(15);const x=p.state();stages.push([x.greeting.stage,x.day.friend.phase,x.day.friend.sit??null]);if(i===7)shot('greet-'+which);}
-   needed(p.state().greeting.count>prev,'tap did not greet: '+which);
-   needed(stages.some(x=>String(x[1]).match(/greet|sit/)||x[2]>.5),'companion did not sit: '+JSON.stringify(stages));
+   const yolkyGreet=p.state().greeting.count>prev,friendGreet=stages.some(x=>x[1]==='greet');
+   if(new URLSearchParams(location.search).get('world')==='alpine'){
+     needed(yolkyGreet===(which==='yolky')&&friendGreet===(which==='companion'),
+       'Only the selected Alpine dog should greet: '+which+' '+JSON.stringify(stages));
+   }else{
+     needed(yolkyGreet,'tap did not greet: '+which);
+     needed(stages.some(x=>String(x[1]).match(/greet|sit/)||x[2]>.5),'companion did not sit: '+JSON.stringify(stages));
+   }
    results['greet-'+which]=stages;
  }
  if(new URLSearchParams(location.search).has('companions'))return {results,shots};
@@ -192,7 +264,7 @@ const server=http.createServer((req,res)=>{
 await new Promise(k=>server.listen(0,'127.0.0.1',k));
 const shell=process.env.CHROMIUM_HEADLESS||path.join(os.homedir(),'AppData/Local/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-win64/chrome-headless-shell.exe');
 try{
- const child=spawn(shell,['--headless','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+fs.mkdtempSync(path.join(output,'profile-')),'--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=678,1428','--dump-dom','http://127.0.0.1:'+server.address().port+'/?quality=snowWall&native=1&proof=1'+(skyLock?'&keepOrbit=1&skylock='+(process.argv.includes('--sky-lock-baseline')?'baseline':'candidate'):'&preview=1')+(alpine?'&world=alpine':'')+(process.argv.includes('--companions')?'&companions=1':'')+(process.argv.includes('--sky')?'&sky=1':'')+(process.argv.includes('--rigged')?'&rigged=1':'')+(bench?'&bench=1':'')],{windowsHide:true,timeout:120000});
+ const child=spawn(shell,['--headless','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+fs.mkdtempSync(path.join(output,'profile-')),'--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=678,1428','--dump-dom','http://127.0.0.1:'+server.address().port+'/?quality=snowWall&native=1&proof=1'+(wildlife?'&keepOrbit=1&wildlife=1':skyLock?'&keepOrbit=1&skylock='+(process.argv.includes('--sky-lock-baseline')?'baseline':'candidate'):'&preview=1')+(process.argv.includes('--dec13')?'&dec13=1':'')+(alpine?'&world=alpine':'')+(process.argv.includes('--companions')?'&companions=1':'')+(process.argv.includes('--sky')?'&sky=1':'')+(process.argv.includes('--rigged')?'&rigged=1':'')+(bench?'&bench=1':'')],{windowsHide:true,timeout:120000});
  const chunks=[];child.stdout.on('data',v=>chunks.push(v));child.stderr.on('data',v=>process.stderr.write(v));
  await new Promise((ok,fail)=>{child.once('error',fail);child.once('close',ok);});
  const html=Buffer.concat(chunks).toString(),m=html.match(/<script type="application\/json" id="evidence">([^]*?)<\/script>/);
@@ -200,6 +272,6 @@ try{
  const {results,shots,error}=JSON.parse(m[1]);assert.ok(!error,error);
  for(const [k,v]of Object.entries(shots))fs.writeFileSync(path.join(output,k+'.png'),Buffer.from(v,'base64'));
  fs.writeFileSync(path.join(output,bench?'bench-'+path.basename(web)+'.json':'trace.json'),JSON.stringify(results,null,2));
- console.log(bench?'Captured comparable WebGL draw and timing counters':process.argv.includes('--companions')?'PASS physical knock and integrated two-dog greeting/play':'PASS V22 physical knock, two-dog greeting/play and wolf ecology');
+ console.log(wildlife?'PASS 5 individual native wolf taps and independent visitor reaction':bench?'Captured comparable WebGL draw and timing counters':process.argv.includes('--companions')?'PASS physical knock and integrated two-dog greeting/play':'PASS V22 physical knock, two-dog greeting/play and wolf ecology');
 }finally{server.close();}
 

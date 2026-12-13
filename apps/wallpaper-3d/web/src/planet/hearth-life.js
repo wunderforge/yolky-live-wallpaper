@@ -6,10 +6,13 @@ const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
 const TAIL=.12; // after the flame goes out the coals can still radiate heat
 
-export function createHearth({store=null,random=Math.random,preview=false}={}){
+export function createHearth({store=null,random=Math.random,preview=false,splitDemo=false}={}){
  if(preview)store=null;
  const fullBurn=preview?48:7200;
  let time,charge,wood=1,busy='',restUntil=0,calledAt=null,litAt=null,oldFlame=0,oldGlow=0;
+ // The manual seasons compare the same household, not four new saves.
+ // Leave the cold-weather burn in reserve while looking at the cold pit.
+ let demand=1;
  const h={fuel:0,flame:0,embers:0,heat:0,wood,activity:'none',cue:'none'};
  function save(){
    if(!store)return;
@@ -29,17 +32,28 @@ export function createHearth({store=null,random=Math.random,preview=false}={}){
        return;
      }
    }catch{}
-   charge=preview ? .095 : .68+.24*random();
+   charge=preview ? .095 : splitDemo ? -.12 : .68+.24*random();
    save();
  }
+ function setDemand(value){
+   const level=Number.isFinite(value)?clamp(value):1;
+   if(level===demand)return;
+   demand=level;
+   h.cue=h.activity='none';
+   if(time!==undefined)sample();
+ }
  function sample(){
+   if(!demand){
+     h.wood=wood;h.fuel=h.flame=h.embers=h.heat=0;
+     return;
+   }
    // Low stock gives shorter, less luminous tongues. Even cold ignition
    // starts at the current brightness instead of popping into full flame.
    const rise=litAt===null?1:smooth((time-litAt)/1.85);
    const fuel=clamp(charge),glow=smooth((charge+TAIL)/(TAIL+.045));
    h.wood=wood;h.fuel=fuel;
-   h.flame=oldFlame*(1-rise)+rise*Math.sqrt(fuel);
-   h.embers=oldGlow*(1-rise)+rise*glow;
+   h.flame=demand*(oldFlame*(1-rise)+rise*Math.sqrt(fuel));
+   h.embers=demand*(oldGlow*(1-rise)+rise*glow);
    h.heat=.75*h.flame+.25*h.embers;
  }
  function tick(seconds,{night=false,wind=0,farmerAvailable=false,dogNear=false,dogAwake=false,deepSleep=false}={}){
@@ -48,10 +62,11 @@ export function createHearth({store=null,random=Math.random,preview=false}={}){
    const dt=Math.max(0,seconds-time);
    time=Math.max(time,seconds);
    const breeze=Number.isFinite(wind)?clamp(wind):0;
-   charge=Math.max(-TAIL,charge-dt*(1+.36*breeze)/fullBurn);
+   if(demand)charge=Math.max(-TAIL,charge-dt*demand*(1+.36*breeze)/fullBurn);
+   else if(litAt!==null)litAt+=dt;
    sample();
    h.cue=h.activity='none';
-   if(busy||time<restUntil)return h;
+   if(!demand||busy||time<restUntil)return h;
    const chill=(night?1:0)+breeze;
    const sinceCall=calledAt===null?Infinity:time-calledAt;
    // The dog can notice before the farmer would. Never wake the dog or
@@ -83,15 +98,28 @@ export function createHearth({store=null,random=Math.random,preview=false}={}){
      if(wood>=2)return false;
      wood=2;restUntil=time+(preview?1:18);
    }else if(kind==='tend'&&busy==='tend'&&wood){
-     oldFlame=h.flame;oldGlow=h.embers;litAt=time;
+     // Finish the visible trip if the season changed in transit. The
+     // unburnt log remains in stock; do not relight or consume it.
+     if(!demand){busy='';restUntil=time;return false;}
+     oldFlame=h.flame/demand;oldGlow=h.embers/demand;litAt=time;
      wood--;charge=.78+.21*random();calledAt=null;restUntil=time+(preview?9:900);
    }else return false;
    busy='';h.activity=h.cue='none';sample();save();return true;
+ }
+ // A trip to the outdoor block replenishes dry stock *there*. If the
+ // fire needs it, reserve one stick until it actually reaches the hearth.
+ // A renderer restart preserves stock, not a fictional completed delivery.
+ function split(){
+   if(time===undefined||(busy&&busy!=='gather'))return false;
+   const take=demand>0&&(busy==='gather'||charge<=.52);
+   wood=h.wood=2;busy=take?'tend':'';
+   h.activity=h.cue='none';restUntil=time+(take?40:18);save();
+   return take;
  }
  function cancel(){
    if(!busy)return;
    busy='';restUntil=time+(preview?2:90);save();
  }
- return {tick,start,finish,cancel,called};
+ return {tick,start,finish,split,cancel,called,setDemand};
 }
 

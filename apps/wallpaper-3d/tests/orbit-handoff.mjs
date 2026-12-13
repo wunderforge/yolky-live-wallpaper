@@ -21,8 +21,8 @@ function engine(store,search=applied){
  const zoom={value:1},counts={nav:0,tap:0,greet:0};
  const ptr=new T.Vector2(),actor={},scope={T,zoom,ptr,sample(x,y){ptr.set(x/200-1,1-y/450)},mouseRay:new T.Raycaster(),hit:new V(),planetBody:new T.Sphere(new V(),RADIUS-.025),clock:0,actor,q,camera,RADIUS,UP,X,dq:new Q(),reviewScale:1,framing:.741,twistController,landscape:{home:{lodgeN}},alpine:false,alpineView:null,
    keepSnowOrbit:(q,params,options)=>keepSnowOrbit(q,params,{...options,storage:()=>store,now:()=>store.now}),location:{search},window:receiver,canvas:receiver,document:receiver,
-   prime(){q.copy(start);},review:'',yaw:0,pitch:0,overDog(){return actor;},
-   reactions:{fireOverlap(){return false;},tap(){counts.tap++;}},askGreeting(){counts.greet++;},navigate(){counts.nav++;}
+   prime(){q.copy(start);},review:'',yaw:0,pitch:0,overDog(){return actor;},dogCandidates(){return [actor,null];},
+   reactions:{fireOverlap(){return false;},resetFires(){},tap(){counts.tap++;}},askGreeting(){counts.greet++;},navigate(){counts.nav++;}
  };
  globalThis.window=receiver;new Function(...Object.keys(scope),script)(...Object.values(scope));delete globalThis.window;
  function emit(name,id=1,x=120,y=200){handlers[name]({button:0,pointerId:id,pointerType:'touch',clientX:x,clientY:y});}

@@ -70,15 +70,15 @@ function snowShade(map){
 }
 
 const UP=new T.Vector3(0,1,0);
-export function plantPlanet(scene,map,{alpine=false}={}){
+export function plantPlanet(scene,map,{alpine=false,seasonPreview=false}={}){
  const RADIUS=map.radius??LEGACY_RADIUS;
  const root=new T.Group(), staticRoot=new T.Group();
  root.add(staticRoot);scene.add(root);
  const pos=[],clearBands=[],clusters=[];
- const shade=snowShade(map),home=createHome(root,map,shade);
+ const shade=snowShade(map),home=createHome(root,map,shade,{seasonPreview});
  const reserve=n=>map.metres(n,home.bed)<1.72||map.metres(n,home.lodgeN)<1.47;
  clearBands.push(...home.obstacles);
- let elapsed=0;
+ let elapsed=0,coldChimney=false;
  const smokeTex=chimneyVapour();
  const flue=home.chimney.clone().normalize();
  const chimneys=[{p:home.chimney,n:flue,d:new T.Vector3().crossVectors(flue,UP).normalize(),
@@ -264,11 +264,12 @@ export function plantPlanet(scene,map,{alpine=false}={}){
    if(!geometry)throw Error('Could not batch a terrain prop layout');
    const o=new T.Mesh(geometry,b.material);rocks.push(o);o.castShadow=true;o.receiveShadow=true;root.add(o);
  }
+ function setSeasonLook(season){firs.setSeasonLook?.(season,rocks);coldChimney=season?.name==='summer';for(const {puff} of chimneys)for(const p of puff)p.visible=!coldChimney;}
  function update(dt,n,fireLevel=1){
   elapsed+=dt;
   home.fireLevel=fireLevel;
   firs.update(elapsed); home.updateFire(elapsed,fireLevel);
-  for(const {p,n,d,puff,seed} of chimneys){
+  if(!coldChimney)for(const {p,n,d,puff,seed} of chimneys){
     for(let i=0;i<puff.length;i++){const a=(elapsed*.37+i*.25+seed)%1,o=puff[i],size=.066+a*.223;
       o.position.copy(p).addScaledVector(n,.014+a*.44).addScaledVector(d,a*a*.245+.021*a*Math.sin(elapsed*2.14+i));o.scale.set(size,size*(.68+.12*Math.sin(i+4*a)),1);
       o.material.rotation=.46*Math.sin(i*2.4+a*4);
@@ -276,5 +277,5 @@ export function plantPlanet(scene,map,{alpine=false}={}){
     }
   }
  }
- return {home,firs,chimneys,rocks,update,heads,sectors,batches:batches.size+firs.calls,folds:0,obstacleClearance(n){let best=Infinity;for(const {base,margin} of clearBands)best=Math.min(best,map.metres(n,base)-margin);for(const p of peaks)best=Math.min(best,map.metres(n,p)-.42);for(const p of moreLand)best=Math.min(best,map.metres(n,p)-.18);return best;},mountains:peaks.length,cabins:chimneys.length,swaying:firs.count,landmarks:moreLand.length};
+ return {home,firs,chimneys,rocks,update,setSeasonLook,heads,sectors,batches:batches.size+firs.calls,folds:0,obstacleClearance(n){let best=Infinity;for(const {base,margin} of clearBands)best=Math.min(best,map.metres(n,base)-margin);for(const p of peaks)best=Math.min(best,map.metres(n,p)-.42);for(const p of moreLand)best=Math.min(best,map.metres(n,p)-.18);return best;},mountains:peaks.length,cabins:chimneys.length,swaying:firs.count,landmarks:moreLand.length};
 }

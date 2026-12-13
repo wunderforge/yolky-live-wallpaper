@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import {darkness} from '../web/src/planet/sky-clock.js';
 import {winterWeather,winterWeatherPreset} from '../web/src/planet/winter-weather.js';
-import {createMelbourneSky,cruxView,galacticView} from '../web/src/planet/melbourne-sky.js';
+import {createMelbourneSky,cruxView,galacticView,atmosphereAt} from '../web/src/planet/melbourne-sky.js';
 
 const root=new T.Group(),camera=new T.PerspectiveCamera(52,678/1428,.08,100),up=new T.Vector3(.4,.8,.35).normalize();
 const sky=createMelbourneSky(root,camera,up);
@@ -14,9 +15,13 @@ assert.ok(a.crux.altitude>10&&a.crux.altitude<13&&a.crux.azimuth>160&&a.crux.azi
 assert.ok(b.crux.altitude>37&&b.crux.altitude<41&&b.crux.azimuth>215&&b.crux.azimuth<220);
 assert.ok(a.galacticCentre.altitude<0&&b.galacticCentre.altitude>79);
 assert.deepEqual(state(summer),a);
+assert.equal(sky.update(0,{second:summer,dark:1},{},true,null,true).guide,true);
+assert.equal(root.children[0].getObjectByName('Southern Cross finder').geometry.attributes.position.count,12);
+assert.equal(state(summer).guide,false,'Live night never draws constellation guides');
+assert.equal(sky.update(0,{second:summer,dark:0},{},true,null,true).guide,false);
 assert.equal(state(summer,0).visible,false);
 assert.equal(group.visible,false);
-assert.equal(state(summer,1,{snow:1,cloud:1}).visible,false);
+assert.ok(state(summer,1,{snow:1,cloud:1}).light>.16,'Open sky between opaque cloud silhouettes remains visible');
 assert.ok(state(summer,1,{cloud:.5}).light<a.light);
 const reported=epoch('2026-12-13T18:35:43+11:00');
 const snowAtReport=winterWeather(reported), snowedNight=state(reported,1,snowAtReport);
@@ -24,7 +29,8 @@ assert.equal(snowAtReport.state,'light');
 assert.ok(snowedNight.light>a.light*.5&&snowedNight.light<a.light*.72,'The bright stars should be legible between light snow clouds');
 assert.ok(snowedNight.milkyWay>a.milkyWay*.38&&snowedNight.milkyWay<a.milkyWay*.54,'Snow dims the galactic band but should not erase it everywhere');
 assert.equal(state(reported,0,snowAtReport).visible,false,'Do not turn an afternoon into night');
-assert.equal(state(reported,1,winterWeatherPreset('heavy')).visible,false,'Whiteout should hide all stars');
+const storm=state(reported,1,winterWeatherPreset('heavy'));
+assert.ok(storm.visible&&storm.light<.2&&storm.milkyWay>.09&&storm.milkyWay<snowedNight.milkyWay*.4,'Snowstorm attenuates the sky without toggling entire celestial sphere');
 assert.ok(state(summer,1,{},0,{lunar:{up:1},cycle:.5}).milkyWay<a.milkyWay*.35);
 assert.equal(sky.update(0,null,null,true),null);
 assert.equal(group.visible,false);
@@ -64,4 +70,35 @@ for(let t=0;t<450;t+=.1){
 }
 assert.equal(flashes,4);
 assert.equal(field.geometry.attributes.position,pos);
+let combinations=0,priorWeather=null,maxJump=0;
+const states=new Set();
+const shell=20;
+assert.equal(atmosphereAt(shell-1,shell),1);
+assert.equal(atmosphereAt(shell+1,shell),0);
+assert.ok(atmosphereAt(shell,shell)>0&&atmosphereAt(shell,shell)<1);
+for(const second of [summer,winter,...Array.from({length:11*24*60},(_,i)=>reported+i*60)]){
+ if(second<reported){priorWeather=null;continue;}
+ const wx=winterWeather(second);states.add(wx.state);
+ for(const solar of [-18,-3,0,1,12]){
+   const dark=darkness(Math.sin(solar*Math.PI/180));
+   for(const moonPhase of [0,.25,.5,.75]){
+     const moon={lunar:{up:.96},cycle:moonPhase};
+     const white=sky.update(0,{second,dark},wx,true,moon,false,0);
+     const clearSpace=sky.update(0,{second,dark},winterWeatherPreset('clear'),true,null,false,0);
+     assert.equal(white.visible,clearSpace.visible);
+     assert.equal(white.light,clearSpace.light);
+     assert.equal(white.milkyWay,clearSpace.milkyWay);
+     const below=sky.update(0,{second,dark},wx,true,moon,false,1);
+     assert.ok(below.light<=white.light+1e-10&&below.milkyWay<=white.milkyWay+1e-10);
+     if(solar< -10)assert.ok(below.visible&&below.milkyWay>.012);
+     if(solar>6)assert.equal(below.visible,false);
+     combinations++;
+   }
+ }
+ if(priorWeather)maxJump=Math.max(maxJump,Math.abs(priorWeather.cloud-wx.cloud),Math.abs(priorWeather.snow-wx.snow));
+ priorWeather=wx;
+}
+assert.deepEqual([...states].sort(),['clear','flurry','heavy','light']);
+assert.ok(maxJump<.17,'weather samples should transition instead of jumping');
+console.log('PASS atmosphere: '+combinations+' weather/solar/lunar combinations, smooth fronts and no outer-space climate tint');
 console.log('PASS Melbourne: 5957 HYG, 5 Crux positions × 365 days × 2 lenses, seasonal alt/az, day hiding, weather, meteors');

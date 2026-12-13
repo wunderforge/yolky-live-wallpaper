@@ -1,3 +1,4 @@
+import {tawnyPlumage} from './winter-plumage.js';
 import * as T from 'three';
 import {Facets} from './winter-mesh.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
@@ -11,42 +12,15 @@ const ease=x=>T.MathUtils.smoothstep(x,0,1);
 
 // Tawny owl. A single indexed draw, including the turning facial discs,
 // ear tufts and the two folding fans. The irises are paper, not lights.
-function makeOwl(scene){
- const f=new Facets(),edge=0x3e2831,warm=0x9c532f,down=0xffe6b3,honey=0xffb535,ink=0x171320;
+export function makeOwl(scene){
+ const f=new Facets();
  const parts=[];
  function joint(x,y,z){
    const start=f.p.length/3;
    parts.push({start,pivot:new V(x,y,z)});
  }
- f.ball(warm,0,.198,0,.292,.364,.272);
- f.ball(down,0,.188,.068,.238,.282,.175);
- for(const k of [-1,1]){
-   f.chip(0xd48234,k*.055,.019,.048,.078,.056,.124);
-   f.chip(edge,k*.044,.123,-.143,.127,.077,.233,[-.30,k*-.15,0]);
-   for(const y of [.133,.186])f.chip(0xb36838,k*.045,y,.148,.044,.037,.017,[0,0,k*.41]);
- }
- const disc=new T.CircleGeometry(.5,12);
- joint(0,.343,.03);
- f.ball(0x713726,0,0,0,.401,.331,.322);
- for(const k of [-1,1]){
-   f.barrel(edge,k*.141,.113,-.014,.112,.188,.14,.015,5,[0,0,-k*.43]);
-   f.ball(down,k*.078,.006,.103,.209,.236,.124,[0,0,k*-.17]);
-   f.add(disc,edge,k*.080,.013,.165,.138,.142);
-   f.add(disc,honey,k*.080,.013,.166,.116,.118);
-   f.add(disc,ink,k*.077,.013,.167,.078,.086);
-   f.add(disc,0xfff6db,k*.077-.012,.032,.168,.020,.022);
- }
- f.barrel(0xe98826,0,-.048,.161,.009,.086,.012,7,5,[-.32,0,0]);
- for(const k of [-1,1]){
-   joint(k*.108,.291,-.038);
-   f.ball(0x844328,k*.176,-.031,-.014,.405,.217,.102,[0,0,k*.01]);
-   for(let j=0;j<3;j++){
-     const a=.312+j*.039,y=-.112+.061*j;
-     f.chip(j===0?edge:0x65312a,k*a,y,-.026,.221,.102,.056,[0,0,k*.20]);
-     f.chip(0xe7af70,k*(a-.026),y,-.052,.067,.081,.027,[0,0,k*.2]);
-   }
- }
- const mat=new T.MeshLambertMaterial({vertexColors:true});
+ tawnyPlumage(f,joint);
+ const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
  mat.color.multiplyScalar(1.45);
  const mesh=f.mesh(scene,'Tawny owl · night watch',mat);
  const g=mesh.geometry,p=g.attributes.position,n=g.attributes.normal;
@@ -103,12 +77,28 @@ export function createNightOwl(scene,map,landscape){
    if(rock.i.length)rock.mesh(scene,'Owl snowcap perches',new T.MeshLambertMaterial({vertexColors:true}));
  }
  let active=false,show=false,opacity=0,age=0,seed=0,side=0,flights=0,elapsed=0,dwell=0,phase='asleep';
+ let lastTap=-Infinity;
+ function pick(raycaster){
+   if(!mesh.visible||opacity<.02)return null;
+   const hit=raycaster.intersectObject(mesh,false)[0];
+   return hit?{distance:hit.distance,index:0}:null;
+ }
+ function tapIndex(index){
+   if(index!==0||!mesh.visible||opacity<.02)return false;
+   if(age-lastTap>.5){
+     lastTap=age;
+     // A perched owl turns and takes off. In flight, bank briefly without
+     // restarting the route or snapping back to the departure rock.
+     if(elapsed<dwell)dwell=Math.min(dwell,elapsed+.61);
+   }
+   return true;
+ }
  function update(wallSeconds,dt,{dark,preview=false}){
    const demo=preview===true||preview==='night';
    const strength=demo?1:ease((dark-.46)/.32);
    const step=Number.isFinite(dt)?Math.max(0,Math.min(.25,dt)):0;
    if(!active||demo!==show){
-     show=demo;opacity=strength;
+     show=demo;opacity=strength;lastTap=-Infinity;
      seed=demo?0:Math.floor((wallSeconds||0)/37);
      age=elapsed=flights=0;side=demo?0:Math.abs(seed)%2;
      dwell=demo?2.1:4+13*(.5+.5*Math.sin(seed*2.81));
@@ -141,7 +131,8 @@ export function createNightOwl(scene,map,landscape){
    const steer=ease((elapsed-dwell+.62)/.82)*ease((1-u)/.25);
    const heading=Math.atan2(b[0]-a[0]+3.75*PI*Math.cos(PI*path),a[1]-b[1])+(side?PI:0);
    const rest=-.18+.46*path+.035*Math.sin(age*1.38);
-   const bank=(side?-.24:.24)*airborne;
+   const reaction=Math.sin(PI*Math.min(1,(age-lastTap)/.84));
+   const bank=(side?-1:1)*(.24+.48*reaction)*airborne;
    mesh.quaternion.setFromRotationMatrix(basis.makeBasis(east,normal,south))
       .multiply(q.setFromEuler(euler.set(1.29*airborne,rest+(heading-rest)*steer,bank,'YXZ')));
    const scan=age+seed*.211;
@@ -156,5 +147,5 @@ export function createNightOwl(scene,map,landscape){
    return {visible:mesh.visible,phase,flights,position:mesh.position.toArray(),opacity,
      draws:+mesh.visible,triangles:mesh.visible?mesh.geometry.index.count/3:0};
  }
- return {update,state,resetPreview(){active=false;}};
+ return {update,state,pick,tapIndex,resetPreview(){active=false;}};
 }

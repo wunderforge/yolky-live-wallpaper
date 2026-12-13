@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {woodRound as work} from './snow-household.js';
 import {Facets} from './winter-mesh.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 const V=T.Vector3, ease=T.MathUtils.smoothstep, clamp=T.MathUtils.clamp;
@@ -27,7 +28,8 @@ export function ownerTrip(home,map,lodge,at,owner,material){
  const wood=[...shared,[1.84,local(-.230,.13,.731)],[2.30,local(-.357,.131,.664)],[2.90,local(-.513,-.042,.600)],[3.55,local(-.730,-.074,.591)],[4.2,level(feet)]];
  const toward=(v,N)=>v.addScaledVector(N,-v.dot(N)).normalize();
  const stackDir=toward(pile.clone(),feet);
- const endDir=toward(at(.08,.16),base);
+ const endDir=toward(at(.08,.16),base),pit=at(.65,-.54);
+ const landing=level(pit).addScaledVector(pit,.126);
  function sample(track,t,out){
    let j=1;while(j<track.length-1&&track[j][0]<t)j++;
    const [t0,x]=track[j-1],[t1,y]=track[j];
@@ -60,8 +62,13 @@ export function ownerTrip(home,map,lodge,at,owner,material){
  return function renderOwner(input){
    const {ownerMode:mode='inside',ownerTime:t=0,clock=0}=input;
    const hauling=mode==='wood',arriving=mode==='enter',outside=mode==='outside';
-   const goHome=arriving||(hauling&&t>6.28);
-   const progress=hauling?Math.min(t,12-t):arriving?2.8-t:t;
+   const carrying=hauling&&input.carryBundle;
+   const goHome=arriving||(hauling&&t>work.pickup);
+   // Follow the original plank and snow route. Hold *outside* on the
+   // corner of the stoop to reach the ring; never walk over bowls or fire.
+   const tending=carrying&&t>=work.porch&&t<=work.back;
+   const progress=hauling?Math.min(t,4.2,carrying?
+     Math.max(1.84,work.dryEnd-t)-Math.max(0,t-work.back):work.dryEnd-t):arriving?2.8-t:t;
    const knocking=mode==='knock';
    const doorOpen=!knocking&&!outside&&mode!=='inside'?ease(progress,0,.41)*(1-ease(progress,1.29,1.85)):0;
    // Keep the original facade throughout the wait. Swap only when opening.
@@ -73,6 +80,8 @@ export function ownerTrip(home,map,lodge,at,owner,material){
      door.rotation.y=angle;
    }
    const actor=owner.actor;
+   actor.userData.chore=!hauling?'':t<4.65?'to-block':t<work.pickup?'split':
+     t<work.leave?(carrying?'lift':'stack'):!carrying||t>work.back?'return':tending?'tend':'carry';
    actor.userData.inDoorway=!outside&&progress<1.34;
    actor.userData.ownerMode=mode;actor.userData.ownerTime=t;
    actor.visible=outside||((hauling||arriving||mode==='exit')&&progress>.335);
@@ -89,8 +98,8 @@ export function ownerTrip(home,map,lodge,at,owner,material){
    if(hauling){
      if(goHome)f.negate();
      const target=toward(q.copy(stackDir),n);
-     if(goHome)turnTo(f,target,ease(progress,4.17,5.39));
-     else turnTo(f,target,ease(progress,4.0,4.94));
+     turnTo(f,target,ease(t,4.0,4.82)*(1-ease(t,8.48,work.leave)));
+     if(carrying)turnTo(f,toward(q.copy(pit),n),ease(t,work.porch-.18,work.porch+.54)*(1-ease(t,work.back-.51,work.back+.12)));
    }else{
      if(arriving)f.negate();
      const target=toward(q.copy(endDir),n);
@@ -105,12 +114,19 @@ export function ownerTrip(home,map,lodge,at,owner,material){
        f.applyAxisAngle(n,turnDelta*(1-ease(t,0,.58)));
      }
    }
-   state.walking=prior===mode&&Math.abs(t-prevTime)<1e-6?0:Math.min(.54,a.distanceTo(b)/.30)*(1-ease(progress,atEnd-.09,atEnd+.08));
+   state.walking=tending||(prior===mode&&Math.abs(t-prevTime)<1e-6)?0:Math.min(.54,a.distanceTo(b)/.30)*(1-ease(progress,atEnd-.09,atEnd+.08));
    state.clock=clock;state.stoop=ease(progress,.24,.55)*(1-ease(progress,1.20,1.70));
-   state.crouch=hauling?ease(t,4.7,5.57)*(1-ease(t,5.81,6.57)):0;
-   state.grip=hauling?ease(t,4.90,5.57):0;
-   state.lift=hauling?ease(t,5.81,6.57):0;
-   state.firewood=hauling;
+   const pick=hauling?ease(t,7.14,7.71)*(1-ease(t,7.78,8.45)):0;
+   const lean=tending?ease(t,work.porch+.32,work.deposit-.24)*(1-ease(t,work.deposit+.16,work.back-.20)):0;
+   state.crouch=pick+.82*lean;
+   state.grip=hauling?ease(t,7.23,7.73)*(1-(carrying?ease(t,work.deposit-.47,work.deposit-.28):ease(t,7.84,8.38))):0;
+   state.lift=carrying?ease(t,7.78,8.45):0;
+   state.firewood=hauling&&t<(carrying?work.deposit+.26:8.47);
+   state.chopTime=hauling?t:-1;
+   state.landing=landing;state.lean=lean;
+   state.drop=carrying?clamp((t-work.deposit+.42)/.42,0,1):0;
+   state.sink=carrying?ease(t,work.deposit,work.deposit+.26):hauling?ease(t,7.88,8.47):0;
+   state.activity=input.activity==='carry-log'?'carry-log':'none';
    owner.update(state);prior=mode;prevTime=t;
  };
 }

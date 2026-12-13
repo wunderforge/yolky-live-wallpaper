@@ -44,12 +44,15 @@ for(const mesh of landscape.firs.meshes){
 // Project ALL vertices onto the bird's outward axis so the minimum also
 // bounds the interior of every triangle. Test through a complete orbit.
 const gp=air.geese.geometry.attributes.position,axis=new V();
+const stride=gp.count/air.flockN.length;
+assert.ok(Number.isInteger(stride)&&stride>27);
+assert.equal(air.geese.geometry.index.count,air.flockN.length*3*air.geese.userData.facesPerBird);
 let peakGooseHeight=0,low=Infinity;
 function flockPass(t){
  air.update(t);
  for(let k=0;k<air.flockN.length;k++){
   axis.copy(air.flockN[k]).normalize();
-  for(let i=k*27;i<(k+1)*27;i++){
+  for(let i=k*stride;i<(k+1)*stride;i++){
    v.fromBufferAttribute(gp,i);
    low=Math.min(low,v.dot(axis)-highest);
    peakGooseHeight=Math.max(peakGooseHeight,v.length()-RADIUS);
@@ -64,7 +67,7 @@ for(let i=0;i<=82*60;i++){
  flockPass(t);
 }
 assert.ok(low>.01,'geese must clear the cabin and every fir: '+low);
-assert.equal(gp.count,135);
+assert.equal(air.flockN.length,5);
 
 // One run starts with a dog visit at t=7.9; the second pair leaves the
 // bank at t=9 and t=10.05. Sweep taps before, during and after both arcs.

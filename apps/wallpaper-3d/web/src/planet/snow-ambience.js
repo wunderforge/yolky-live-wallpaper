@@ -1,11 +1,12 @@
+import {gooseProfile} from './winter-plumage.js';
 import * as T from 'three';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 
 import {winterMoon} from './snow-moon.js';
 import {createSkyClock} from './sky-clock.js';
-import {createMelbourneSky} from './melbourne-sky.js';
+import {createMelbourneSky,atmosphereAt} from './melbourne-sky.js';
 import {winterSun,createWildlife} from './snow-wildlife.js';
-import {createWeatherClouds} from './weather-clouds.js';
+import {createWeatherClouds,CLOUD_BASE} from './weather-clouds.js';
 const polar=(lon,lat,out)=>out.set(Math.sin(lon)*Math.cos(lat),Math.sin(lat),Math.cos(lon)*Math.cos(lat));
 const clamp=x=>Math.min(1,Math.max(0,x||0));
 
@@ -93,6 +94,7 @@ export function createSnowAmbience(scene,quality,world){
  // on the orbiting sky discs, which sit artificially far down their rays.
  const camera=world?.camera;
  const clouds=camera?createWeatherClouds(root,RADIUS,relief):null;
+ const cloudShell=RADIUS+relief+CLOUD_BASE;
  const haze=camera?new T.Fog(0x9fb6ca,101,102):null;
  if(haze)scene.fog=haze;
  const ice=new T.Color('#91abc4'),twilight=new T.Color('#647e99');
@@ -100,13 +102,21 @@ export function createSnowAmbience(scene,quality,world){
  const storm=new T.Color();
  // The five geese share one small dynamic mesh instead of 15 scene nodes.
  // Coordinates live in the same world space as the clouds; no extra pass.
- const flock=5,perGoose=9*3,feathers=new Float32Array(flock*perGoose*3), tones=[];
+ const flock=5,{f:profile,body}=gooseProfile(),perGoose=profile.p.length/3;
+ const feathers=new Float32Array(flock*perGoose*3),tones=new Float32Array(feathers.length);
  const feather=new T.BufferGeometry(),wings=new T.BufferAttribute(feathers,3).setUsage(T.DynamicDrawUsage);
- for(let i=0;i<flock;i++)for(const hex of [0x8396a9,0xb1c3cd,0x39485a,0x8396a9,0xb1c3cd,0x39485a,0x435674,0xdfc39a,0x556475]){
-  const c=new T.Color(hex);
-  for(let j=0;j<3;j++)tones.push(c.r,c.g,c.b);
+ const indices=[],lift=new Float32Array(perGoose),sweep=new Float32Array(perGoose);
+ for(let i=body;i<perGoose;i++){
+  const x=profile.p[3*i];
+  lift[i]=Math.max(0,Math.abs(x)-.018);
+  sweep[i]=Math.sign(x)*Math.max(0,Math.abs(x)-.067)*.39;
  }
- feather.setAttribute('position',wings);feather.setAttribute('color',new T.Float32BufferAttribute(tones,3));
+ for(let i=0;i<flock;i++){
+  tones.set(profile.c,i*perGoose*3);
+  for(const j of profile.i)indices.push(i*perGoose+j);
+ }
+ feather.setIndex(indices);
+ feather.setAttribute('position',wings);feather.setAttribute('color',new T.BufferAttribute(tones,3));
  const geese=new T.Mesh(feather,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
  geese.frustumCulled=false;geese.name='Migrating geese';root.add(geese);
  const ahead=new T.Vector3(), right=new T.Vector3(), forward=new T.Vector3(),base=new T.Vector3();
@@ -116,12 +126,7 @@ export function createSnowAmbience(scene,quality,world){
   feathers[off++]=base.y+(right.y*x+norm.y*y+forward.y*z)*scale;
   feathers[off++]=base.z+(right.z*x+norm.z*y+forward.z*z)*scale;
  }
- function wing(s,beat){
-  const k=s*.112, l=.109*beat, x=s*.227*(1-.24*Math.abs(beat)),h=.205*beat-.032;
-  vertex(0,0,.051);vertex(k,l,.045);vertex(k,l,-.031);
-  vertex(k,l,-.031);vertex(0,0,-.05);vertex(0,0,.051);
-  vertex(k,l,.045);vertex(x,h,-.067);vertex(k,l,-.031);
- }
+ geese.userData.facesPerBird=profile.i.length/3;
  const firstBird=new T.Vector3(),flockTap=Array(flock).fill(-Infinity),flockN=Array.from({length:flock},()=>new T.Vector3());
  const sun=world?.key&&winterSun(root,world);
  const moon=sun&&winterMoon(root,{...world,radius:RADIUS});
@@ -140,7 +145,9 @@ export function createSnowAmbience(scene,quality,world){
  let lastSnowTime=0;
  function update(t,getStats=false,context){
   const sky=syncSky(context?.rhythm);
-  const starState=stars?.update(t,context?.rhythm,context?.weather,getStats,sky);
+  const depth=camera?.position.length()||0;
+  const airPath=atmosphereAt(depth,cloudShell);
+  const starState=stars?.update(t,context?.rhythm,context?.weather,getStats,sky,context?.showCrux,airPath);
   const solar=sun?.update(getStats,context?.rhythm?.dark??0),lunar=moon?.update(getStats,sky),wild=wildlife?.update(t,getStats,context);
   if(sky&&solar&&lunar){
    solar.altitude=sky.solar.altitude;solar.azimuth=sky.solar.azimuth;
@@ -148,7 +155,7 @@ export function createSnowAmbience(scene,quality,world){
   }
   // Each frequency is periodic. Keep shader inputs small even after weeks of uptime.
   const weather=context?.weather, rate=weather?clamp(weather.snow):1;
-  const gust=clamp(weather?.wind),depth=camera?.position.length()||0;
+  const gust=clamp(weather?.wind);
   snow.visible=rate>0;
   if(snow.visible||getStats){
    // Modulate displacement rather than multiplying the whole clock by wind.
@@ -169,13 +176,15 @@ export function createSnowAmbience(scene,quality,world){
    haze.near=veil>0?depth-RADIUS+.57:clearDepth;
    haze.far=veil>0?haze.near+(5.65+extraDepth)/Math.sqrt(veil):clearDepth+1;
    haze.color.copy(ice).lerp(twilight,dark);
-   // winterSun restores the original camera-dependent sky first on every frame.
-   if(weather&&sun&&scene.background?.isColor){
-    scene.background.lerp(blue,.87*clamp(weather.clear)*(1-dark))
-      .lerp(storm.copy(overcast).lerp(dusk,dark),.76*clamp(weather.cloud));
-   }
+
   }
   // Over the highest swaying firs, even at the low point of a wing beat.
+  // Rebuild the backdrop from reference colours, never tint last frame.
+  if(context?.backdrop&&scene.background?.isColor){
+    scene.background.copy(context.backdrop);
+    if(weather&&airPath>0)scene.background.lerp(blue,.87*clamp(weather.clear)*(1-dark)*airPath)
+      .lerp(storm.copy(overcast).lerp(dusk,dark),.76*clamp(weather.cloud)*airPath);
+  }
   // The ordinary flight band stays just below the snow cloud layer.
   const leadLon=-.68+t*.077,leadLat=.86+.095*Math.sin(t*.099);
   off=0;
@@ -186,10 +195,9 @@ export function createSnowAmbience(scene,quality,world){
    polar(lon,lat,norm);base.copy(norm).multiplyScalar(h);flockN[k].copy(base);if(!k)firstBird.copy(base);
    polar(lon+.01,lat,ahead);forward.subVectors(ahead,norm).normalize();right.crossVectors(norm,forward).normalize();
    const beat=Math.sin(t*7.5+k*.87+arc*2.9)*(.58+.29*arc);
-   scale=k===2?.76:.84;wing(-1,beat);wing(1,beat);
-   vertex(-.028,0,-.08);vertex(.028,0,-.08);vertex(0,-.02,.13);
-   vertex(0,-.02,.13);vertex(0,.019,.04);vertex(0,-.031,-.06);
-   vertex(.024,-.019,-.047);vertex(-.024,-.019,-.047);vertex(0,.023,.046);
+   scale=k===2?.76:.84;
+   const flex=Math.abs(beat),p=profile.p;
+   for(let i=0,j=0;i<perGoose;i++,j+=3)vertex(p[j]-sweep[i]*flex,p[j+1]+beat*lift[i],p[j+2]);
   }
   wings.needsUpdate=true;
   if(!getStats)return;
@@ -204,7 +212,7 @@ export function createSnowAmbience(scene,quality,world){
   const first=polar(wind.y+Math.sin(wind.z)*(.018+.017*gust),seeds[1]+Math.sin(wind.w)*(.016+.013*gust),norm)
    .multiplyScalar(RADIUS+.19+(.70+.86*fall.z)*(1-(seeds[2]+wind.x*13)%1));
   return {snow:ink.drawRange.count,active:visible,clouds:clouds?.count??0,birds:flock,t,sun:solar,moon:lunar,wildlife:wild,airDraws:1+Number(snow.visible)+Number(!!clouds?.count),haze:haze?[haze.near,haze.far]:null,
-   stars:starState,firstSnow:first.toArray(),firstCloud:clouds?.first.toArray()??null,firstBird:firstBird.toArray()};
+   stars:starState,backdrop:scene.background?.isColor?scene.background.getHexString():null,firstSnow:first.toArray(),firstCloud:clouds?.first.toArray()??null,firstBird:firstBird.toArray()};
  }
  update(0);
  return {update,syncSky,moon,wildlife,flockTap,flockN,geese,interests:wildlife?.interests??[]};

@@ -2,12 +2,13 @@ import * as T from 'three';
 import {alpineOutings} from './alpine-dog-route.js';
 import {travelerReception} from './traveler-reception.js';
 import {porchModes,makePorchDog,makePorchResident} from './porch-life.js';
-import {household} from './snow-household.js';
+import {household,woodRound} from './snow-household.js';
 import {createHearth} from './hearth-life.js';
 import {createHearthVisit} from './hearth-visit.js';
 import {createLifeHabits} from './life-habits.js';
 import {createSnowFriend} from './snow-friend.js';
 import {worldRhythm} from './world-rhythm.js';
+import {melbourneBasis,melbourneSun,skyDirection} from './sky-clock.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 
 const ease=T.MathUtils.smoothstep, mix=T.MathUtils.lerp;
@@ -29,7 +30,7 @@ export function mealCalendar({now=()=>new Date(),store=null}={}){
  return {due,served};
 }
 
-export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanner,pounceDistance,review='',proof=false,wallpaper=false,now,random=Math.random,village=null,friendModelFactory=null}){
+export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanner,pounceDistance,review='',proof=false,wallpaper=false,now,random=Math.random,village=null,friendModelFactory=null,trees=null,seasonPreview=false}){
  const RADIUS=map.radius??LEGACY_RADIUS;
  const home=landscape.home, bed=home?.gateS??.65;
  const {loop}=map, slow=yolky.walkingSpeed, fast=yolky.trottingSpeed;
@@ -42,7 +43,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    return out.addScaledVector(side,offset/RADIUS).normalize();
  }
  let store=null;
- if(wallpaper&&!proof&&!reviewKinds.has(review)){try{store=globalThis.localStorage;}catch{}}
+ if(wallpaper&&!seasonPreview&&!proof&&!reviewKinds.has(review)){try{store=globalThis.localStorage;}catch{}}
  const meals=mealCalendar({now,store});
  const markers={food:home?.foodBowl??at(1.12,-.32,new T.Vector3()),water:home?.waterBowl??at(1.4,-.32,new T.Vector3())};
  const favorite=home?.bed??at(bed,0,new T.Vector3());
@@ -61,7 +62,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
  const go=(name,s,pace=slow,extra={})=>({name,s,pace,...extra});
  const farm=household({store,random,proof,now});
  const outings=alpineOutings({map,village,random,fast,slow,curlTime,wakeTime,store:review?null:store,bed});
- let currentPath=loop,recall=false,travelerDemo=false;
+ let currentPath=loop,recall=false,travelerDemo=false,bellCalls=0;
  const reception=map.radius>5.35?travelerReception(map,review?null:store):null;
  const ownerBase=home?.ownerBase??at(.12,-.39,new T.Vector3());
  const guestNear=()=>reception?.canPlay()&&map.metres(favorite,reception.visitor.dogN)<3.2;
@@ -69,10 +70,41 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
  const visitLook=new T.Vector3(),visitUp=new T.Vector3(),wolfN=new T.Vector3();
  let wolfSince=-Infinity,wolfNear=false,wolfPreview=false,warded=false,wardSignal=false,lastKnock=-Infinity,knocks=0,lookedAtSnow=0;
  let wardDogs=false,dogWardSent=false,groundCue=null,cueUntil=-Infinity,playTarget=null;
- let hearth,hearthState,visit,trip,woodTrip=false,nextBook=Infinity,pendingHearthSignal=false;
+ let hearth,hearthState,visit,trip,nextBook=Infinity,pendingHearthSignal=false;
  let temporalSecond=-Infinity,dark=0,wind=.18,seenHeat=0,askedAt=-Infinity,noticedAt=-Infinity;
- const rhythm={dark:0,wind:.18,fox:.24,deer:.65,hare:.78,bird:.85,twilight:0,day:0};
+ const neutral={dark:0,wind:.18,fox:.24,deer:.65,hare:.78,bird:.85,twilight:0,day:0},rhythm={...neutral};
  let civilOffset=null,habits=null,fr=null,friendAccepted=false,interruptedFriend=false,resourceSettled=false,mealCueSecond=-Infinity,mealCue='';
+ let season=null,seasonOffset=null,homeFire=1,warmth=0;
+ function setSeason(profile){
+   // A test date moves the sun and daily habits only; never advance a
+   // meal, move an actor, release a reservation or replace a saved world.
+   // A real calendar change can alter warmth in a saved household. It must
+   // never inject a demo date or position into that household.
+   if(store&&(!profile?.calendar||profile.second!==undefined))return false;
+   const name=profile?.name??null;
+   if(profile!=null&&!['spring','summer','autumn','winter'].includes(name))return false;
+   season=name;
+   seasonOffset=Number.isFinite(profile?.second)?profile.second-owner.clock:null;
+   const unit=(x,fallback)=>Number.isFinite(x)?T.MathUtils.clamp(x,0,1):fallback;
+   homeFire=unit(profile?.homeFire,name==='summer'?0:name==='spring'?.7:1);
+   warmth=unit(profile?.warmth,name==='summer'?1:name==='spring'?.47:name==='autumn'?.30:0);
+   hearth?.setDemand(homeFire);
+   if(!homeFire){pendingHearthSignal=false;seenHeat=0;}
+   updateLight(0);
+   return true;
+ }
+ function updateLight(dt){
+   // The sky lab keeps its own visible clock across screen-off gaps. An
+   // eight-hour absence should not turn its afternoon into a midnight.
+   if(seasonOffset!==null)worldRhythm(owner.clock+dt+seasonOffset,rhythm);
+   else if(!proof||civilOffset!==null)worldRhythm(farm.seconds+(civilOffset??0),rhythm);
+   else if(rhythm.second!==undefined){
+     delete rhythm.second;delete rhythm.hour;
+     Object.assign(rhythm,neutral);
+   }
+   dark=chosenReview==='hearth'?.61:rhythm.dark;
+   wind=rhythm.wind;
+ }
  const friend=createSnowFriend({map,root:home?.owner?.parent,store,random,modelFactory:friendModelFactory});
  const guests=ambience.wildlife?.visitors,watchPoint=new T.Vector3();
  let encounterTime=0,foxReacted=false;
@@ -91,14 +123,48 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
  // nap timer. Only the mat by the stove can start a real sleep or a meal.
  const glades=[[7.52,-.20],[10.77,-.13],[13.04,-.19],[8.24,.17]];
  let previousGlade=-1,lastGame=-Infinity;
+ // Near the edge of a grove rather than on the trunk. Rank a handful of
+ // accessible trail shoulders by projected canopy and distance; never scan
+ // trees during idle frames or move a sleeping dog when the light changes.
+ const shoulders=[[3.5,-.16],[5,0],[5.6,-.16],[8.3,0],[11,.16],[13.4,0]];
+ let lastShade=-1;
+ function safeRest(s,n){
+   return map.deckAt(s)<=.001&&map.waterClearance(n)>=.48&&landscape.obstacleClearance(n)>=.50&&
+     (ambience.wildlife?.clearance?.(n)??Infinity)>=.47;
+ }
+ function byTheTrees(sequence){
+   if(!trees?.length||warmth<.75||dark>.32)return false;
+   const sun=skyDirection(melbourneSun(rhythm.second??farm.seconds),melbourneBasis(home?.lodgeN??favorite),new T.Vector3());
+   const offset=new T.Vector3(),light=new T.Vector3();
+   let best=null,score=Infinity;
+   for(const [s,lane] of shoulders){
+     const spot=at(s,lane,new T.Vector3());
+     if(!safeRest(s,spot)||sun.dot(spot)<.1)continue;
+     light.copy(sun).projectOnPlane(spot);
+     for(const tree of trees){
+       if(tree.height<.56||tree.n.distanceToSquared(spot)>(1.35/RADIUS)**2)continue;
+       offset.subVectors(tree.n,spot).multiplyScalar(RADIUS);
+       const distance=offset.addScaledVector(light,-.68*tree.height/Math.max(.2,sun.dot(spot))).length();
+       const rank=distance/tree.height+.02*s+(lastShade===s?.68:0);
+       if(rank<score){best={s,lane,tree};score=rank;}
+     }
+   }
+   if(!best)return false;
+   const {s,lane,tree}=best;lastShade=s;
+   const rest={target:tree.n,lane,shade:true};
+   sequence.push(go('out-to-clearing',s,fast),wait('field-sniff',2.3,rest),
+     wait('field-down',curlTime,rest),wait('field-rest',12+random()*9,rest),
+     wait('field-rise',wakeTime,rest),wait('field-listen',1.55,{target:tree.n}));
+   return true;
+ }
  function ramble(sequence){
+   if(byTheTrees(sequence))return;
    const start=chosenReview?0:Math.floor(random()*glades.length);
    for(let i=0;i<glades.length;i++){
      const id=(start+i)%glades.length;
      if(id===previousGlade&&!chosenReview)continue;
      const [s,lane]=glades[id],spot=at(s,lane,new T.Vector3());
-     if(map.deckAt(s)>.001||map.waterClearance(spot)<.48||landscape.obstacleClearance(spot)<.50||
-       (ambience.wildlife?.clearance?.(spot)??Infinity)<.47)continue;
+     if(!safeRest(s,spot))continue;
      previousGlade=id;
      const look=at(s+.6,lane+.22,new T.Vector3());
      const attention=ambience.interests?.find(v=>v.kind===(s>9?'birds':'deer'));
@@ -130,6 +196,8 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    return null;
  }
  function excursion(kind){
+   if(!homeFire&&kind==='chores')kind='owner';
+   if(warmth>.1&&kind==='snow-edge')kind='pounce';
    goal=kind;lastGoal=kind;runs++;requested=null;resourceSettled=false;
    if(!chosenReview)habits?.mark(kind,farm.seconds);
    const sequence=[];
@@ -225,6 +293,10 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    const need=farm.choose(!visit?.busy);
    if(need)return need;
    if(!wolfNear&&guestNear())return 'traveler';
+   // A warm day still has a household routine, just not a wood round.
+   if(!homeFire&&!visit?.busy&&farm.mode==='inside'&&farm.state().restRemaining<=0)return 'owner';
+   if(trees?.length&&warmth>.74&&!wolfNear&&dark<.32&&!habits.recent('ramble',farm.seconds)&&
+     (lastShade<0||random()<.53))return 'ramble';
    // A resident is not a permanent invitation. Sometimes the other dog is
    // busy, or the scent along the far bank matters more than another game.
    const upForPlay=elapsed-lastGame>85;
@@ -237,6 +309,8 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
      nearDeer:!!guests?.nearby&&farm.mode==='inside',nearFox:!!guests?.houseFox&&farm.mode==='inside',pounceReady:farm.debt>=2&&elapsed>=canSpringAt});
  }
  function reset(kind=''){
+   if(!homeFire&&kind==='hearth')kind='';
+   lastShade=-1;
    const reuse=firstReset&&!kind;firstReset=false;farm.reset();
    if(!reuse)farm.up();
    if(home?.owner)delete home.owner.userData.hello;
@@ -252,9 +326,10 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    lead=.12;lane=-.39;walkDir=1;
    owner.foodVisible=false;owner.foodRemaining=0;owner.pat=0;owner.walking=0;
    queue=[];
-   hearth=null;hearthState=null;visit=null;trip=null;woodTrip=false;pendingHearthSignal=false;temporalSecond=-Infinity;dark=0;seenHeat=0;askedAt=-Infinity;noticedAt=-Infinity;
+   hearth=null;hearthState=null;visit=null;trip=null;pendingHearthSignal=false;temporalSecond=-Infinity;dark=0;seenHeat=0;askedAt=-Infinity;noticedAt=-Infinity;
    if(!lab){
-     hearth=createHearth({store:!kind?store:null,random,preview:kind==='hearth'});visit=createHearthVisit();
+     hearth=createHearth({store:!kind?store:null,random,preview:kind==='hearth',splitDemo:kind==='chores'});visit=createHearthVisit();
+     hearth.setDemand(homeFire);
      nextBook=farm.seconds+9+random()*14;
      advanceHearth(0,false,false);
    }
@@ -339,38 +414,42 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
  let restYaw=0,restFocus='fire';
  const cmdDogN=new T.Vector3(),sleepAim=new T.Vector3(),labAim=new T.Vector3(),labNext=new T.Vector3(),labTurn=new T.Vector3();
  at(bed-.48,.24,sleepAim);
- function advanceHearth(dt,frozen,allowWork){
+ function advanceHearth(dt,frozen,allowWork,previousAge=0){
    if(!hearth)return;
    const seconds=farm.seconds,second=Math.floor(seconds);
    if(temporalSecond!==-Infinity&&second-temporalSecond>45){wolfNear=warded=wardSignal=false;wolfSince=-Infinity;}
-   if(temporalSecond!==second){
-     temporalSecond=second;
-     if(!proof||civilOffset!==null)worldRhythm(seconds+(civilOffset??0),rhythm);
-     if(chosenReview==='hearth')dark=.61;
-     else dark=rhythm.dark;
-     wind=rhythm.wind;
+   if(temporalSecond!==second||seasonOffset!==null&&Math.floor(owner.clock+dt+seasonOffset)!==rhythm.second){
+     temporalSecond=second;updateLight(dt);
    }
-   const beforeWood=woodTrip;
-   if(beforeWood&&farm.mode!=='wood'){hearth.finish('gather');woodTrip=false;}
-   const available=allowWork&&!frozen&&!visit.busy&&farm.mode==='inside'&&!['owner','chores'].includes(goal)&&!['owner','chores'].includes(step?.then)&&(!chosenReview||chosenReview==='hearth');
+   // One person, one engagement. A wake already reserved for a household
+   // action is busy even while the owner is still visually inside.
+   const ownerFree=allowWork&&!frozen&&!visit.busy&&farm.mode==='inside'&&!['owner','chores'].includes(goal)&&!['owner','chores'].includes(step?.then);
+   const available=ownerFree&&(!chosenReview||chosenReview==='hearth');
+   const outsideReading=warmth>=.45&&dark<.26&&wind<.54;
    const dogNear=cmdDogN.lengthSq()>.5&&cmdDogN.dot(hearthLook)>.951;
    hearthState=hearth.tick(seconds,{night:dark>.55,wind,farmerAvailable:available,dogNear,dogAwake:step?.name!=='sleep'||farm.due,deepSleep:step?.name==='sleep'&&!farm.due&&farm.remaining>22});
+   if(farm.mode==='wood'){
+     if(previousAge<woodRound.pickup&&farm.age>=woodRound.pickup)farm.carryBundle(hearth.split());
+     if(farm.carrying&&previousAge<woodRound.deposit&&farm.age>=woodRound.deposit)hearth.finish('tend');
+   }
    if(pendingHearthSignal&&!['hearth-check','hearth-rise','hearth-door','hearth-listen'].includes(step?.name))pendingHearthSignal=false;
    if(pendingHearthSignal&&step?.name==='hearth-listen'&&t>.42&&!frozen){
      if(hearth.called()||visit.busy||farm.mode!=='inside')pendingHearthSignal=false;
    }
-   const wardReady=!frozen&&allowWork&&wolfNear&&!warded&&(seconds-wolfSince>2.1)&&farm.mode==='inside'&&!visit.busy&&!['owner','chores'].includes(goal)&&(!chosenReview||wolfPreview);
+   const wardReady=ownerFree&&wolfNear&&!warded&&(seconds-wolfSince>2.1)&&(!chosenReview||wolfPreview);
    if(wardReady){if(visit.begin('ward'))warded=true;}
    else if(available&&!wolfNear&&reception?.request(visit)){
      // A real customer is approaching; don't dispatch a simultaneous chore.
    }else if(available){
-     if(hearthState.activity==='gather'&&hearth.start('gather')!==false){farm.setMode('wood');woodTrip=true;}
+     if(hearthState.activity==='gather'&&hearth.start('gather')!==false){farm.setMode('wood');}
      else if(hearthState.activity==='tend'&&hearth.start('tend')!==false)visit.begin('tend');
-     else if(!chosenReview&&seconds>=nextBook&&habits.reading(seconds,{dark,flame:hearthState.flame,wind,calendarWindow:(Math.floor(seconds)+rhythm.day*61)%1260<320})){
+     else if(!chosenReview&&seconds>=nextBook&&
+       (outsideReading?!habits.recent('read',seconds):
+         habits.reading(seconds,{dark,flame:hearthState.flame,wind,calendarWindow:(Math.floor(seconds)+rhythm.day*61)%1260<320}))){
        if(visit.begin('read'))habits.mark('read',seconds);nextBook=seconds+360;
      }
    }
-   if(visit.reading&&hearthState.flame<.13)visit.finishReading();
+   if(visit.reading&&!outsideReading&&hearthState.flame<.13)visit.finishReading();
    trip=visit.tick(dt,frozen);
    if(!frozen&&trip.kind==='trade')reception?.exchange(trip,ownerBase);
    if(wolfNear&&trip.phase==='work'&&trip.kind==='ward'&&trip.age>.9)wardSignal=true;
@@ -393,9 +472,8 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
  function worldStep(dt,frozen=false,dogN=cmdDogN,dogS=cmd.s,directed=false,stillPair=false){
    if(lab)return;
    const hello=owner.clock-(home?.owner?.userData.hello??-Infinity)<1.35;
-   const previous=farm.mode;farm.advance(dt,hello||frozen||!!visit?.busy);
-   if(previous==='wood'&&farm.mode==='inside'&&!woodTrip)hearth?.finish('gather');
-   advanceHearth(dt,hello||frozen,true);
+   const previousAge=farm.age;farm.advance(dt,hello||frozen||!!visit?.busy);
+   advanceHearth(dt,hello||frozen,true,previousAge);
    guests?.tick(dt,visit?.busy?'outside':farm.mode,proof&&civilOffset===null?null:rhythm);
    reception?.advance(dt);
    // A visitor never moves Yolky home. He notices at a natural wake,
@@ -423,7 +501,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
        excuseFriend('meet');
      }
    }
-   if(!frozen&&!chosenReview&&!visit?.busy)farm.readyToWork(step.name==='sleep');
+   if(homeFire&&!frozen&&!chosenReview&&!visit?.busy)farm.readyToWork(step.name==='sleep');
    // The alarm is a nearby stimulus, not a reason to run into the forest.
    if(!frozen&&wolfNear&&step.name==='sleep'&&farm.seconds-wolfSince>1.4&&map.metres(dogN,wolfN)<4.75){
      goal='ward';stage(wait('wake',wakeTime,{then:'ward'}));
@@ -488,7 +566,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    }
    if(step.name==='sleep'?farm.due:
       step.name==='return-porch'?lead<=.12001&&lane<=-.38999:
-      step.name==='watch-wood'?farm.mode!=='wood'||farm.age>=8.27:
+      step.name==='watch-wood'?farm.mode!=='wood'||farm.age>=woodRound.leave:
       step.name==='watch-door'?t>=.88&&farm.mode!=='wood':
       step.duration!==undefined&&t>=step.duration)advanceStep();
    if(outings&&currentPath!==loop&&step.name==='homeward'){
@@ -559,7 +637,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
      }
    }else if(activity==='window-watch'){
      // Stay planted while following something that's actually there.
-     restFocus='fire';restCue.copy(hearthLook);
+     restFocus=homeFire?'fire':'garden';restCue.copy(homeFire?hearthLook:markers.water);
      if(fr?.visible&&fr.n&&fr.distance<1.9){restFocus='friend';restCue.copy(fr.n);}
      else if(home?.owner?.visible&&home.owner.position.dot(n)>RADIUS*.970){restFocus='owner';restCue.copy(home.owner.position).normalize();}
      else if(guests?.nearby&&guests.deerN){restFocus='forest';restCue.copy(guests.deerN);}
@@ -572,12 +650,12 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    }else if(['hearth-watch','hearth-check','hearth-listen'].includes(activity)){
      const planted=activity==='hearth-watch'||activity==='hearth-check'&&step.settled;
      cmd.target=activity==='hearth-listen'?porchDoor:planted?sleepAim:hearthLook;
-     const signal=activity==='hearth-listen'?Math.max(0,Math.cos((t-.36)*13))*ease(t,0,.3)*(1-ease(t,1.62,2.29)):0;
+     const signal=homeFire&&activity==='hearth-listen'?Math.max(0,Math.cos((t-.36)*13))*ease(t,0,.3)*(1-ease(t,1.62,2.29)):0;
      mood.lift=.38+seenHeat*.52+signal*.68;mood.yaw=planted?-.14:.05*Math.sin(t*1.37);
      if(planted)mood.lie='LieIdle';
-   }else if(activity==='sleep'||activity==='wake'||activity==='friend-rise'||activity==='hearth-rise'||activity==='lie-down'||activity==='nest'){
+   }else if(activity==='sleep'||activity==='wake'||activity==='bell-wake'||activity==='friend-rise'||activity==='hearth-rise'||activity==='lie-down'||activity==='nest'){
      cmd.target=sleepAim;
-     mood.lie=activity==='sleep'?'LieIdle':(activity==='wake'||activity==='hearth-rise'||activity==='friend-rise')?'LieExit':activity==='lie-down'?'LieEnter':null;
+     mood.lie=activity==='sleep'?'LieIdle':(activity==='wake'||activity==='bell-wake'||activity==='hearth-rise'||activity==='friend-rise')?'LieExit':activity==='lie-down'?'LieEnter':null;
    }else if(activity==='eat'||activity==='drink'){
      const food=activity==='eat', contact=ease(t,.46,1.17)*ease(step.duration-t,.15,.70);
      mood.bow=contact*(.972+.032*Math.sin(t*(food?7.6:13.4)));
@@ -644,7 +722,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    if(still)owner.walking=0;
    owner.clock=clock;if(owner.pat>0)yolky.headWorld(head);
    if(!lab){
-     owner.ownerMode=farm.mode;owner.ownerTime=farm.age;owner.handFood=false;owner.activity='none';owner.activityBlend=0;
+     owner.ownerMode=farm.mode;owner.ownerTime=farm.age;owner.carryBundle=farm.carrying;owner.handFood=false;owner.activity='none';owner.activityBlend=0;
      if(home?.owner)home.owner.userData.herbs=!!(trip?.kind==='trade'&&reception?.deal?.accepted&&
        (trip.phase==='enter'||trip.phase==='work'&&trip.age>=2.75));
      if(trip&&visit.busy){
@@ -666,6 +744,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
        }
        owner.walking=still?0:trip.walking;owner.pat=0;
        owner.activity=p==='work'?trip.kind:'none';owner.activityBlend=trip.blend;
+       if(trip.kind==='tend'&&(p==='exit'||p==='approach'))owner.activity='carry-log';
      }
    }
    home?.update(owner);
@@ -673,11 +752,11 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
  function state(){
    const dish=goal==='food'||goal==='water'?markers[goal]:null;
    if(dish)yolky.mouthWorld(nose);
-   return {farm:{...farm.state(),ownerVisible:home?.owner?.visible===true},outing:outings?.state(),
+   return {season,byTrees:!!step.shade,farm:{...farm.state(),ownerVisible:home?.owner?.visible===true},outing:outings?.state(),
      ...(lab&&lab.p&&lab.d?{porch:{owner:lab.p.phase,ownerS:lab.p.s,foodInHand:lab.p.food,noticed:lab.d.cue,watch:lab.d.attention,stood:lab.dog.stood,passes:lab.person.pass}}:{}),
-     ...(hearthState?{hearth:{fuel:hearthState.fuel,flame:hearthState.flame,heat:hearthState.heat,wood:hearthState.wood,dark,activity:hearthState.activity,cue:hearthState.cue,visit:trip?.phase??'inside',ownerActivity:owner.activity??'none'}}:{}),
+     ...(hearthState?{hearth:{fuel:hearthState.fuel,flame:hearthState.flame,heat:hearthState.heat,wood:hearthState.wood,dark,activity:hearthState.activity,cue:hearthState.cue,visit:trip?.phase??'inside',ownerActivity:home?.owner?.userData.chore||owner.activity||'none'}}:{}),
      reception:reception?.state(),rhythm:{...rhythm,dark,wind},friend:friend.state(),habits:habits?.snapshot()??[],friendAccepted,restFocus,
-     cues:{knocks,lookedAtSnow,wolfNear,visit:trip?.kind??'none',wolfWard:warded},
+     cues:{knocks,bellCalls,lookedAtSnow,wolfNear,visit:trip?.kind??'none',wolfWard:warded},
      napSeconds:farm.nap,napRemaining:farm.remaining,goal,activity:step.name,time:t,target:step.s??null,sleeping:step.name==='sleep',
      progress:{runs,napCount,slept,elapsed,patCount,pounceCount,observations,mealCount},
      bed,homeDistance:map.metres(cmdDogN,favorite),lane:cmd.lane,ownerS:lead,ownerLane:lane,ownerSpeed:owner.walking,pat:owner.pat,contactWag:mood.pat,
@@ -697,6 +776,28 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
  }
  function wardHelp(){const who=wardSignal?'owner':wardDogs?'dogs':null;wardSignal=wardDogs=false;return who;}
  function greetFriend(viewer){friend.greet?.(viewer);}
+ function callFriendHome(){
+   if(lab)return false;bellCalls++;friend.requestHome();return true;
+ }
+ function callYolkyHome(from,n){
+   if(lab||!from||!n)return false;
+   // Dog and farmer may be mid-errand. Let the couple finish the return
+   // instead of leaving a farmer in the woods with no exit state.
+   if(['owner','chores'].includes(goal)&&farm.mode!=='inside'||['eat','drink','pat'].includes(step.name))return false;
+   if(goal==='bell')return true;
+   if(from===loop&&map.metres(n,favorite)<.28&&['sleep','nest','window-watch','lie-down'].includes(step.name))return true;
+   const {name:previous,target,lane:restLane}=step;
+   goal='bell';requested=null;recall=false;playTarget=null;sniff=pounce=null;
+   pendingMeal='';owner.foodVisible=false;
+   const join=outings?.back(from,'door-bell')??[];
+   queue=[...join,...homeward()];
+   // Already settled out in the field: complete the same rigged rise the
+   // autonomous route uses, then retain the active branch until its junction.
+   if(previous==='sleep'&&wakeTime>0)stage(wait('bell-wake',wakeTime,{target,lane:restLane}));
+   else if(previous==='field-rest'&&wakeTime>0)stage(wait('field-rise',wakeTime,{target,lane:restLane}));
+   else stage(queue.shift());
+   return true;
+ }
  function snowCue(spot){groundCue??=new T.Vector3();groundCue.copy(spot);cueUntil=farm.seconds+6;}
  function updateCompanionPose(dogN,dogS){
    if(!lab)fr=friend.tick(0,{seconds:farm.seconds,dogN,dogS,sleeping:step.name==='sleep',busy:false,night:dark>.62});
@@ -705,15 +806,15 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    if(lab||!spot?.lengthSq())return false;goal='snow-tap';lookedAtSnow++;
    queue=homeward();stage(wait('snow-inspect',2.6,{target:spot.clone()}));return true;
  }
- return {reset,tick,worldStep,skipRest:farm.skip,afterPose,state,cmd,at,knockDoor,observeWolf,wardHelp,inspectSnow,greetFriend,snowCue,updateCompanionPose,
+ return {reset,setSeason,tick,worldStep,skipRest:farm.skip,afterPose,state,cmd,at,knockDoor,observeWolf,wardHelp,inspectSnow,greetFriend,callFriendHome,callYolkyHome,snowCue,updateCompanionPose,
    observeTraveler(frame){reception?.observe(frame);},
    bearBark(focus,beat){friend.bearBark?.(focus,beat);},
    get onVisit(){return !!outings?.current;},cancelVisit(){if(outings?.current)recall=true;},
    setCivilTime(seconds){if(proof&&Number.isFinite(seconds)){civilOffset=seconds-farm.seconds;temporalSecond=-Infinity;}},
    get wallSeconds(){return farm.seconds;},get friendFrame(){return fr;},get rhythm(){return rhythm;},
-   get fireLevel(){return hearthState?Math.max(hearthState.flame,Math.min(.15,hearthState.embers*.15)):1;},get dark(){return dark;},
+   get fireLevel(){return hearthState?Math.max(hearthState.flame,Math.min(.15,hearthState.embers*.15)):homeFire;},get dark(){return dark;},
    get porch(){return !!lab;},get step(){return step.name;},get goal(){return goal;},get sleeping(){return step.name==='sleep'||step.name==='field-rest';},
-   get interruptible(){return !['field-down','field-rise','lie-down','wake','hearth-rise','hearth-check','friend-rise','pat'].includes(step.name);},
+   get interruptible(){return !['field-down','field-rise','lie-down','wake','bell-wake','hearth-rise','hearth-check','friend-rise','pat'].includes(step.name);},
    get currentTarget(){return playTarget??step.s??null;},get detour(){return sniff;},
    startWake(){if(lab)return;if(step.name==='field-rest')advanceStep();else if(step.name==='sleep'||step.name==='window-watch')stage(wait('wake',wakeTime));},
    noteSnowInspection(){lookedAtSnow++;},

@@ -15,45 +15,47 @@ const styles={
 };
 // A raised bed, split-rail corner, red winter fruit and a pair of snow-laden
 // firs break up the roof rectangles without filling the green with clutter.
-function kitchenGarden(g,atlas,h,group){
+function kitchenGarden(g,atlas,h,group,drift=g){
   group.updateMatrix();
   const local=group.matrix.clone().invert();
   for(const [i,{n,margin:r}] of h.garden.entries()){
     const x=h.x.clone().addScaledVector(n,-n.dot(h.x)).normalize();
     const z=x.clone().cross(n),p=n.clone().multiplyScalar(atlas.radius+atlas.height(n));
-    g.set(new M().makeBasis(x,n,z).setPosition(p).premultiply(local));
+    const frame=new M().makeBasis(x,n,z).setPosition(p).premultiply(local);
+    g.set(frame);if(drift!==g)drift.set(frame);
     if(i===0&&h.id!=='stall'){
       const tall=h.id==='workshop'?1.21:1;
       g.barrel(timber,0,.26,0,.118,.72,.126,.66,6);
       for(let j=0;j<3;j++){
         const y=(.51+j*.269)*tall,w=r*(2-j*.40);
         g.barrel([0x153e39,0x255448,0x33665a][j],0,y,0,w,.60*tall,w,.05,8);
-        g.barrel(snow,0,y+.13*tall,.016,w*.85,.45*tall,w*.81,.045,8);
+        drift.barrel(snow,0,y+.13*tall,.016,w*.85,.45*tall,w*.81,.045,8);
       }
     }else{
       for(let j=-1;j<=1;j++){
         const X=j*r*.67;
         g.chip(j?0x486650:0x1d5348,X,.124,.04,r*.94,.31-j*.067,r*.92);
-        g.chip(snow,X,.228,.045,r*.75,.13-j*.064,r*.71);
+        drift.chip(snow,X,.228,.045,r*.75,.13-j*.064,r*.71);
         g.chip(j?0xb93423:0xe77135,X+.036,.25,.122,.083,.086,.085);
         g.chip(0xda4833,X-.016,.205,.137,.057,.058,.064);
       }
     }
     for(const a of [-1,1])g.add(box,0x713f29,a*r,.12,-r,.053,.47,.053);
     for(const y of [.13,.27])g.add(box,pine,0,y,-r,2*r+.08,.06,.032);
-    g.add(box,snow,0,.31,-r,2*r+.075,.023,.046);
+    drift.add(box,snow,0,.31,-r,2*r+.075,.023,.046);
     for(let j=0;j<3;j++)g.chip(j===1?0x676469:0x7b8285,r*(j-1),.038,r,.194,.139,.158);
   }
   g.set(new M());
 }
 
-function architecture(scene,atlas,h,material,warmMat){
+function architecture(scene,atlas,h,material,warmMat,seasonPreview){
   const [wall,roof,accent,H,rise]=styles[h.id],{w,d,n,x,z}=h,Z=d/2;
   const group=new T.Group();group.name=h.id;
   group.position.copy(n).multiplyScalar(atlas.radius+atlas.height(n));
   group.setRotationFromMatrix(new M().makeBasis(x,n,z));scene.add(group);
   const g=new Facets(),light=new Facets(),leaf=new Facets();
-  const block=(...args)=>g.add(box,...args);
+  const drift=seasonPreview?new Facets():g;
+  const block=(...args)=>g.add(box,...args),cap=(...args)=>drift.add(box,...args);
   const stall=h.id==='stall',bake=h.id==='bakery',boat=h.id==='boathouse',work=h.id==='workshop';
   const e=w/2+.11,slope=Math.atan2(rise,e);
   for(const sign of [-1,1]){
@@ -70,10 +72,10 @@ function architecture(scene,atlas,h,material,warmMat){
         const thaw=(sign===1?.20:.055)+.054*Math.sin(k*2.25+w*13);
         const a=(len-thaw)*.5;
         block(k%2?base:roof,sign*e*.5,y+.052,k*strip,len,.024,strip-.009,tilt);
-        block(k%3?0xf5f7fb:0xe5edf7,sign*(a*Math.cos(slope)+.033),H+rise-a*Math.sin(slope)+.095,k*strip,len-thaw,.071,strip+.006,tilt);
+        cap(k%3?0xf5f7fb:0xe5edf7,sign*(a*Math.cos(slope)+.033),H+rise-a*Math.sin(slope)+.095,k*strip,len-thaw,.071,strip+.006,tilt);
       }
       block(roof,sign*(e+.017),H+.033,0,.055,.068,d+.34,tilt);
-      for(let i=0;i<5;i++)g.chip(snow,e*sign,H+.026,(i-2)*d*.228,.116+.035*Math.cos(i),.102,.345);
+      for(let i=0;i<5;i++)drift.chip(snow,e*sign,H+.026,(i-2)*d*.228,.116+.035*Math.cos(i),.102,.345);
     }
     for(const side of [-1,1]){
       block(timber,(w/2-.028)*sign,H*.47,(Z-.024)*side,.083,H+.23,.083);
@@ -130,13 +132,13 @@ function architecture(scene,atlas,h,material,warmMat){
     // The bakery is known by its little lantern dormer; the sawyer
     // has a broad shed skylight, and the landing a lifebuoy on the roof.
     block(roof,0,H+rise+.117,0,.101,.074,d+.37);
-    block(0xfdf8ed,0,H+rise+.159,-.038,.073,.021,d+.267);
+    cap(0xfdf8ed,0,H+rise+.159,-.038,.073,.021,d+.267);
     const dx=e*.615,dy=H+rise*.49+.164,u=.095;
     if(bake||boat){
       block(wall,dx,dy-.055,u,.317,.286,.355);
       for(const sign of [-1,1]){
         block(accent,dx,dy+.109,u+sign*.105,.404,.049,.253,[sign*.46,0,0]);
-        block(snow,dx-.015,dy+.145,u+sign*.114,.365,.047,.232,[sign*.46,0,0]);
+        cap(snow,dx-.015,dy+.145,u+sign*.114,.365,.047,.232,[sign*.46,0,0]);
       }
       light.box(0xffb345,dx+.162,dy+.001,u,.021,.141,.259);
       block(timber,dx+.181,dy+.001,u,.022,.148,.025);
@@ -157,7 +159,7 @@ function architecture(scene,atlas,h,material,warmMat){
     }
     block(pine,-.33,H+rise-.021,-.20,.19,.51,.188);
     block(timber,-.33,H+rise+.207,-.20,.238,.092,.23);
-    block(snow,-.33,H+rise+.268,-.20,.236,.039,.231);
+    cap(snow,-.33,H+rise+.268,-.20,.236,.039,.231);
     block(0x392f32,-.33,H+rise+.289,-.20,.147,.014,.141);
     if(bake){
       for(let i=-3;i<=3;i++)block(i%2?cream:roof,i*.16,.835,Z+.133,.161,.038,.248,[.26,0,0]);
@@ -179,13 +181,13 @@ function architecture(scene,atlas,h,material,warmMat){
       if(work){
         // Wide lean-to over the woodlot, sloping away from the gable.
         block(0x2f495b,-w/2-.196,.63,.076,.544,.062,.848,[0,0,.23]);
-        block(0xdbecfc,-w/2-.171,.662,.087,.47,.048,.82,[0,0,.23]);
+        cap(0xdbecfc,-w/2-.171,.662,.087,.47,.048,.82,[0,0,.23]);
         for(const z of [-.278,.43])block(timber,-w/2-.402,.25,z,.05,.619,.05);
       }
       if(work)for(const q of [-1,0,1])block(0xd1914b,.308+q*.107,.352,-Z-.09,.10,.77,.071,[-.21,0,0]);
     }
   }
-  kitchenGarden(g,atlas,h,group);
+  kitchenGarden(g,atlas,h,group,drift);
   const shell=g.mesh(group,h.id+' chalet',material);shell.castShadow=shell.receiveShadow=true;
   if(!stall)light.mesh(group,'Stove light',warmMat);
   const door=stall?null:leaf.mesh(group,'Hinged door',material);
@@ -202,56 +204,38 @@ function architecture(scene,atlas,h,material,warmMat){
     prop.add(box,0x285749,e*.615+.169,H+rise*.49+.164,.095,.036,.169,.279);
   }
   const hatch=prop.p.length?prop.mesh(group,bake?'Oven shutters':'Fresh loaves',material):null;
-  return {group,door,hatch,shell};
+  const winter=seasonPreview&&drift.p.length?drift.mesh(group,'Roof and garden snow',material):null;
+  if(winter)winter.castShadow=winter.receiveShadow=true;
+  return {group,door,hatch,shell,winter};
 }
 
-function pier(scene,atlas,material){
+function pier(scene,atlas,material,seasonPreview){
   const path=atlas.branch,n=path.read(path.length),z=atlas.lake.clone().addScaledVector(n,-atlas.lake.dot(n)).normalize();
   const x=n.clone().cross(z),origin=n.clone().multiplyScalar(atlas.radius+atlas.height(n));
-  const pier=new Facets().set(new M().makeBasis(x,n,z).setPosition(origin));
+  const frame=new M().makeBasis(x,n,z).setPosition(origin);
+  const pier=new Facets().set(frame), rime=seasonPreview?new Facets().set(frame):pier;
   for(let i=0;i<10;i++)pier.box(i%2?0x9e6949:0xb98054,0,.007,.114*i,.52,.035,.108);
   for(const s of [-1,1])for(const u of [.05,.53,1.04]){
     pier.barrel(timber,.241*s,-.066,u,.068,.426,.068,1,7);
-    pier.chip(snow,.241*s,.147,u,.076,.042,.076);
+    rime.chip(snow,.241*s,.147,u,.076,.042,.076);
   }
-  return pier.mesh(scene,'Lake landing',material);
+  pier.mesh(scene,'Lake landing',material);
+  return seasonPreview?rime.mesh(scene,'Lake landing rime',material):null;
 }
 
 
-// Same stride, two-link arms and glance as the woodcutter. Role colours are
-// changed on unique vertex buffers, never on the shared wool material.
+// Dress each neighbour before baking. No recolour pass, no separate hat draw.
 function neighbour(scene,atlas,p,material){
-  const model=makeOwner(scene,atlas,material),{actor,wood}=model;
+  const model=makeOwner(scene,atlas,material,p.role),{actor,wood}=model;
   actor.name=p.role;
-  const [coat,trim,hat,scarf]={
-    baker:[0xf6dbab,0xbe7848,0xffefce,0xbc4433],
-    woodworker:[0x285675,0x263f53,0xcb6c26,0xeba948],
-    forester:[0x42674c,0x243731,0x7e4333,0xc18041],
-    warden:[0xcc7629,0x724637,0x1c6966,0x93bfad]
-  }[p.role];
-  const palette=new Map([[0xb34838,coat],[0x8b3627,trim],[0x2a737e,hat],[0x248391,hat],[0xf5af3d,scarf]]);
-  const c=new T.Color();
-  actor.traverse(m=>{
-    const colors=m.geometry?.attributes.color;if(!colors)return;
-    for(let i=0;i<colors.count;i++){
-      const value=palette.get(c.fromBufferAttribute(colors,i).getHex());
-      if(value!==undefined){c.setHex(value);colors.setXYZ(i,c.r,c.g,c.b);}
-    }
-  });
-  const hatMesh=actor.getObjectByName('Knitted cap and pom'),acc=new Facets(),goods=new Facets();
+  const goods=new Facets();
   if(p.role==='baker'){
-    for(let i=-1;i<=1;i++)acc.ball(hat,i*.086,.322,0,.213,.173,.315);
     goods.barrel(0xa75827,0,0,0,.422,.187,.289,1.34,10);
     for(let i=-1;i<=1;i++)goods.ball(0xe4a047,i*.119,.103,0,.134,.147,.247);
     goods.barrel(0xffbf64,0,.06,0,.548,.032,.375,1,10);
   }else if(p.role==='woodworker'){
-    acc.box(0x943d25,0,.184,.162,.312,.038,.164);
     for(let i=0;i<2;i++)goods.box(i?0xcd8549:0x9a572c,0,i*.074,0,.706,.072,.19);
-  }else if(p.role==='warden'){
-    acc.barrel(hat,0,.155,0,.456,.035,.448,1,11);
-    for(const s of [-1,1])acc.box(hat,s*.162,.106,0,.075,.179,.105);
-  }else acc.barrel(0x693a2d,0,.173,0,.415,.075,.415,1.15,10);
-  acc.mesh(hatMesh,'Work hat',material);
+  }
   if(goods.p.length){wood.geometry.dispose();wood.geometry=goods.geometry();wood.name=p.role+' cargo';}
   const feet=new V();
   const bounds=new T.Sphere(new V(),.61);
@@ -280,11 +264,11 @@ function neighbour(scene,atlas,p,material){
   };
 }
 
-export function createAlpineVillage(scene,atlas){
+export function createAlpineVillage(scene,atlas,{seasonPreview=false}={}){
   const root=new T.Group();root.name='The alpine households';scene.add(root);
   const sites=villageSites(atlas),life=createTownLife(atlas,sites);
   const material=card(),warmMat=warm();
-  const architectureById=new Map(sites.map(h=>[h.id,architecture(root,atlas,h,material,warmMat)]));
+  const architectureById=new Map(sites.map(h=>[h.id,architecture(root,atlas,h,material,warmMat,seasonPreview)]));
   // Batch static surfaces by district, not entire planet: frustum culling
   // still rejects the remote shore and forest when standing in the market.
   for(const mat of [material,warmMat]){
@@ -300,7 +284,19 @@ export function createAlpineVillage(scene,atlas){
     mesh.castShadow=mesh.receiveShadow=mat===material;
   }
   const actors=life.people.map(p=>neighbour(root,atlas,p,material));
-  pier(root,atlas,material);
+  const pierRime=pier(root,atlas,material,seasonPreview);
+  const snowBits=[];
+  if(seasonPreview){
+    const district=new Facets();
+    for(const h of sites){
+      const a=architectureById.get(h.id),m=a.winter;if(!m)continue;
+      if(sites.indexOf(h)<3){a.group.updateMatrix();district.set(a.group.matrix).add(m.geometry,0xffffff);m.removeFromParent();m.geometry.dispose();}
+      else snowBits.push(m);
+    }
+    if(district.p.length){const m=district.mesh(root,'Market roofs winter caps',material);m.castShadow=m.receiveShadow=true;snowBits.push(m);}
+    if(pierRime)snowBits.push(pierRime);
+  }
+  function setSeasonLook(season){for(const m of snowBits)m.visible=!season||season.name==='winter';}
   const raycaster=new T.Raycaster(),visibleOnly=[];
   const frustum=new T.Frustum(),vp=new M();
   let weather=null;
@@ -343,6 +339,6 @@ export function createAlpineVillage(scene,atlas){
       atHome:p.index===-1||p.action==='knocking',door:p.door,carry:p.carry,positionS:p.positionS,path:p.path,
       n:p.actorN.toArray(),elapsed:p.elapsed,walkSpeed:p.walkSpeed})),cues:life.cues().map(c=>c.kind)};
   }
-  return {root,update,tap,state,clearance,sites,people:life.people,get facts(){return life.facts;},get weather(){return weather;},targets:sites,households:life.people,cues:life.cues,consume:life.consume,knock:life.knock};
+  return {root,update,tap,state,clearance,sites,setSeasonLook,people:life.people,get facts(){return life.facts;},get weather(){return weather;},targets:sites,households:life.people,cues:life.cues,consume:life.consume,knock:life.knock};
 }
 

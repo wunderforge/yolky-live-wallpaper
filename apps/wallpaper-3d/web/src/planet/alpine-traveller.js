@@ -2,7 +2,11 @@
 // UTC in, Melbourne civil market hours out. The single procession continues
 // forwards through the longitude seam and sleeps at the same stops overnight.
 import * as T from 'three';
+import {makeScout} from './caravan-scout.js';
+import {dressMerchant} from './caravan-merchant.js';
 import {Facets} from './winter-mesh.js';
+import {campRoutine,campEquipment,campPreview,site} from './caravan-camp.js';
+import {createCampfire} from './campfire.js';
 import {roadside} from './alpine-town-life.js';
 
 const V=T.Vector3,M=T.Matrix4,day=86400,tau=Math.PI*2;
@@ -10,6 +14,8 @@ const wrap=(x,b)=>((x%b)+b)%b;
 const saturate=x=>Math.min(1,Math.max(0,x));
 const ease=x=>{x=saturate(x);return x*x*(3-2*x);};
 const mix=(a,b,x)=>a+(b-a)*x;
+// Come off the road alongside the wagon, not after it has parked.
+const campLane=stop=>stop.kind==='camp'?Math.sign(stop.lane)*1.26-stop.lane:0;
 const cached=new WeakMap();
 const local=new Intl.DateTimeFormat('en-AU',{timeZone:'Australia/Melbourne',hour:'2-digit',hourCycle:'h23'});
 function offset(t){
@@ -24,7 +30,9 @@ function stops(atlas){
     ['camp','birch',den.s+6,1.02],
     ['ferry','landing',fork.s-1.82,-.84],
     ['herbs','yarrow',pasture.s-4.63,.94],
-    ['camp','lee',pasture.s+1.03,-.97],
+    // The five meadow deer use the negative verge. Pitch across the track,
+    // keeping their whole free-running corridor intact while the camp is up.
+    ['camp','lee',pasture.s+1.03,.97],
     ['workshop','sawyer',bridge.s-3.14,.84],
     ['market','bakery',bridge.s+2.74,-.83],
     ['home','homestead',L-2.31,-.83],
@@ -42,6 +50,10 @@ export function travellerReserve(atlas){
   for(const stop of stops(atlas).slice(0,-1)){
     const {s,lane,kind}=stop,sign=Math.sign(lane);
     for(let j=-.64;j<=1.56;j+=.35)reserve(s+j,lane,.47);
+    if(kind==='camp'){
+      reserve(s+site.shelter[0],sign*site.shelter[1],.70);
+      reserve(s+site.brush[0],sign*site.brush[1],.34);
+    }
     if(kind==='camp'||kind==='herbs'){
       for(const d of [-.55,.12,.69])reserve(s+d,sign*1.61,.51);
     }
@@ -56,8 +68,11 @@ function itinerary(atlas,cycle){
   const arrivals=[0,8.50,12.86,17.35,24+8.4,24+10.22,24+13,24+15,24+17.55,48+10.14,48+17.25];
   const visits=st.map((p,i)=>({...p,arrival:origin+arrivals[i]*3600+(i?jitter(i):0)}));
   // Midnight between rounds is one uninterrupted camp, not a new arrival.
-  visits[0].arrival-=6.75*3600;
-  visits.at(-1).ageLimit=16*3600;
+  // The birch stop straddles two rounds. Use its actual arrival/departure
+  // on BOTH sides of midnight: otherwise the camper would pitch twice.
+  visits[0].arrival+=-6.75*3600+Math.round(780*Math.sin((cycle-1)*2.879+10*46.1));
+  const last=visits.at(-1),nextFirst=origin+3*day+8.50*3600+Math.round(780*Math.sin((cycle+1)*2.879+46.1));
+  last.ageLimit=nextFirst-(st[1].s-st[0].s)/(.49+.05*Math.sin(cycle+3))-2-last.arrival;
   // Most of a day is spent doing things, not slow-motion walking. Short
   // journeys begin at their actual walking pace immediately before a stop.
   for(let i=1;i<visits.length;i++){
@@ -195,11 +210,11 @@ function makeCart(root,mat){
   const wheels=w.mesh(cart,'Iron tyres and ash spokes',mat);wheels.position.y=.212;
   return {cart,wheels,hitch:makeTraces(cart,mat)};
 }
-function animal(root,material,pony){
+function fallbackPony(root,material){
   const group=new T.Group();root.add(group);
   const b=new Facets(),face=new Facets(),leg=new Facets(),tail=new Facets();
-  const coat=pony?0x985033:0xc26a31,trim=pony?0x562f26:0xffffe9;
-  if(pony){
+  const coat=0x985033;
+  {
     b.ball(coat,0,.48,0,.343,.385,.7);
     b.ball(0x87452e,0,.489,-.209,.34,.373,.362);
     b.ball(coat,0,.658,.253,.217,.513,.265,[.51,0,0]);
@@ -225,43 +240,27 @@ function animal(root,material,pony){
     leg.barrel(0xf1ddbf,0,-.287,0,.073,.154,.08,1.20,7);
     leg.chip(ink,0,-.381,.012,.104,.085,.116);
     tail.ball(dark,0,-.192,-.061,.095,.446,.108,[.29,0,0]);
-  }else{
-    b.ball(coat,0,.17,-.008,.172,.191,.33);
-    b.chip(wool,0,.174,.095,.177,.176,.125);
-    b.barrel(teal,0,.235,.086,.192,.049,.162,.95,8);
-    face.ball(coat,0,0,.026,.196,.182,.181);
-    face.ball(trim,0,-.027,.091,.13,.092,.116);
-    face.chip(ink,0,-.01,.147,.052,.037,.041);
-    face.chip(wool,0,.024,.101,.046,.116,.047);
-    for(const s of [-1,1]){
-      face.chip(ink,s*.05,.017,.097,.024,.029,.024);
-      face.chip(0x713c29,s*.098,-.002,-.022,.066,.142,.076,[.25,0,s*.24]);
-    }
-    leg.barrel(coat,0,-.061,0,.058,.114,.064,1.13,6);
-    leg.chip(wool,0,-.136,.007,.065,.072,.079);
-    tail.chip(coat,0,.041,-.071,.055,.063,.177,[.55,0,0]);
-    tail.chip(wool,0,.084,-.144,.055,.067,.082,[.55,0,0]);
   }
-  const back=b.mesh(group,pony?'Bay pony and blanket':'Chestnut terrier',material);
-  const head=face.mesh(group,pony?'White blaze':'Button nose',material);
+  const back=b.mesh(group,'Bay pony and blanket',material);
+  const head=face.mesh(group,'White blaze',material);
   const brush=tail.mesh(group,'Brush',material);
   const feet=new T.InstancedMesh(leg.geometry(),material,4);group.add(feet);feet.frustumCulled=false;
   const matrix=new M();
-  function pose(t,pace,bow,rest,excited){
-    const phase=t*(pony?7.5:11.3),up=pony?.41:.163;
-    const compression=rest*.43+bow*(pony?.018:.18),bounce=(pony?.012:.018)*pace*Math.sin(phase*2);
-    const lift=bounce-up*compression+(pony?.004:.002)*Math.sin(t*2.72);
-    back.position.y=lift;back.rotation.x=bow*(pony?.02:.24);
-    head.position.set(0,(pony?.852:.269)+lift-bow*(pony?.19:.066),pony?.354:.128);
-    head.rotation.set(bow*(pony?.89:.35)+.068*pace*Math.sin(phase-.35),.116*Math.sin(t*1.07),excited*.117);
-    brush.position.set(0,(pony?.563:.208)+lift,pony?-.307:-.137);
-    brush.rotation.y=(pony?.23:.33+excited*.59)*Math.sin(t*(pony?2.7:6+excited*7)-.55);
+  function pose(t,pace,bow,rest,excited,_road,attention=0){
+    const phase=t*7.5,up=.41;
+    const compression=rest*.43+bow*.018,bounce=.012*pace*Math.sin(phase*2);
+    const lift=bounce-up*compression+.004*Math.sin(t*2.72);
+    back.position.y=lift;back.rotation.x=bow*.02;
+    head.position.set(0,.852+lift-bow*.19,.354);
+    head.rotation.set(bow*.89+.068*pace*Math.sin(phase-.35)-.34*Math.abs(attention),.116*Math.sin(t*1.07)+.34*attention,excited*.117);
+    brush.position.set(0,.563+lift,-.307);
+    brush.rotation.y=.23*Math.sin(t*2.7-.55);
     for(let i=0;i<4;i++){
       const s=i%2?1:-1,f=i<2?1:-1;
       const stride=Math.sin(phase+(s*f<0?Math.PI:0))*pace;
-      const h=up+lift-(f===1&&!pony?.042*bow:0),angle=stride*(pony?.32:.49);
+      const h=up+lift,angle=stride*.32;
       matrix.makeRotationX(angle).scale(scale.set(1,h/up*(1-.19*Math.max(0,Math.cos(phase)*s*f)*pace),1));
-      matrix.setPosition(s*(pony?.097:.055),h,f*(pony?.199:.091));feet.setMatrixAt(i,matrix);
+      matrix.setPosition(s*.097,h,f*.199);feet.setMatrixAt(i,matrix);
     }
     feet.instanceMatrix.needsUpdate=true;
   }
@@ -274,25 +273,8 @@ function animal(root,material,pony){
 // Two anchored boot pivots allow the trader to sit on the wagon or kneel.
 function merchant(root,mat){
   const group=new T.Group();root.add(group);
-  const b=new Facets(),arm=new Facets(),foot=new Facets(),packet=new Facets();
-  b.barrel(0x663250,0,.128,0,.291,.336,.204,.78,9);
-  b.barrel(0x3c2336,0,.063,0,.282,.035,.196,.98,9);
-  b.chip(honey,0,.065,.105,.045,.04,.022);
-  b.ball(0x563126,0,.345,-.014,.211,.226,.176);
-  b.ball(0xcd8054,0,.354,.032,.198,.188,.176);
-  b.chip(0x6d4430,0,.291,.08,.157,.123,.089);
-  for(const s of [-1,1])b.ball(ink,.045*s,.364,.11,.019,.021,.017);
-  b.chip(0xedaa7d,0,.344,.124,.037,.038,.042);
-  b.barrel(teal,0,.262,0,.271,.068,.244,.93,9);
-  block(b,teal,.064,.198,.106,.049,.15,.037,[0,-.24,.15]);
-  b.barrel(0x834927,0,.419,0,.348,.028,.327,.98,11,[0,0,.066]);
-  b.barrel(0x7b4327,0,.469,0,.215,.112,.215,.74,9,[0,0,.066]);
-  b.barrel(honey,0,.442,0,.213,.022,.211,1,9);
-  b.chip(leaf,.103,.499,0,.049,.147,.05,[.27,0,-.45]);
-  arm.barrel(0x783556,0,-.098,0,.088,.213,.101,1.19,8);
-  arm.ball(0xb9683c,0,-.214,.014,.087,.092,.095);
-  foot.barrel(iron,0,-.116,0,.098,.219,.113,1.06,7);
-  foot.chip(dark,0,-.221,.023,.094,.079,.143);
+  group.name='The apothecary';
+  const {b,arm,foot}=dressMerchant(),packet=new Facets();
   packet.chip(0xf8ae43,0,0,0,.225,.131,.148);
   block(packet,wool,0,0,0,.019,.133,.151);
   for(const s of [-1,1])packet.chip(leaf,s*.088,.069,0,.056,.126,.065,[0,0,-s*.87]);
@@ -304,50 +286,59 @@ function merchant(root,mat){
     const hand=arm.mesh(trunk,'Mitten',mat);arms.push(hand);
     hand.position.set(.142*s,.205,.008);
   }
-  function pose(t,walk,sit,bend,present,hasParcel){
+  function pose(t,walk,sit,bend,present,hasParcel,hello=0){
     const stride=Math.sin(t*9)*walk,breathe=.004*Math.sin(2.4*t);
     const y=.255+breathe+.013*stride**2-.083*bend;
-    trunk.position.y=y;trunk.rotation.x=.034+.63*bend+.035*walk;
+    trunk.position.y=y;trunk.rotation.x=.034+.63*bend+.035*walk-.10*Math.abs(hello);
+    trunk.rotation.y=.25*hello;
     for(let i=0;i<2;i++){
       const s=i?1:-1;
       legs[i].position.set(.068*s,y,0);
       legs[i].rotation.x=-1.09*sit+.54*s*stride;
       legs[i].scale.y=1-.31*bend;
       arms[i].rotation.set(-.08-.53*s*stride-.91*sit-1.33*present-.66*bend,0,-s*.17);
+      if(i===(hello>0?1:0)&&Math.abs(hello)>.001){
+        arms[i].rotation.x-=2.38*Math.abs(hello)*(1-.27*sit);
+        arms[i].rotation.z+=s*Math.abs(hello)*(.90+.24*Math.sin(15*t));
+      }
     }
     goods.visible=hasParcel;
     goods.position.set(0,.109+.061*present,.157+.128*present);
   }
-  return {group,pose};
+  const handPoint=new V(),otherPoint=new V();
+  function campGrip(to){
+    // Sample both actual mitten endpoints after gait, bend and arm reach.
+    trunk.updateMatrix();arms[0].updateMatrix();arms[1].updateMatrix();group.updateMatrix();
+    handPoint.set(0,-.218,.025).applyMatrix4(arms[0].matrix);
+    otherPoint.set(0,-.218,.025).applyMatrix4(arms[1].matrix);
+    return to.lerpVectors(handPoint,otherPoint,.5).applyMatrix4(trunk.matrix).applyMatrix4(group.matrix);
+  }
+  return {group,pose,campGrip};
 }
 function bivouac(root,mat){
-  const g=new Facets(),fire=new Facets(),herbs=new Facets();
+  const herbs=new Facets();
   for(let i=0;i<8;i++){
     const a=i*tau/8;
-    const r=.142+.011*Math.sin(i*2.9),h=.093+.017*Math.cos(i*1.73);
-    g.ball(i%2?0x766661:0x545361,r*Math.sin(a),h*.29,r*Math.cos(a),.136,h,.112,[.12,a,.09*Math.sin(i)]);
     const x=Math.cos(a)*.14,z=Math.sin(a)*.14;
     herbs.chip(i%2?leaf:0x647937,x,.091,z,.071,.205,.08,[.46*Math.cos(a),0,.5*Math.sin(a)]);
     herbs.chip(i%2?0xffdf73:0xfff8ee,x,.184,z,.071,.07,.065);
   }
-  for(let j=0;j<3;j++){
-    const a=j*tau/3;
-    g.barrel(0x683928,.018*Math.sin(a),.071,.018*Math.cos(a),.049,.289,.054,1,7,[.14,a,1.39]);
-    fire.chip(j===0?0xffb346:0xea5a22,.045*Math.sin(a),.137,.045*Math.cos(a),.087,j===1?.262:.197,.094,[.18,0,j*.21-.18]);
-  }
-  fire.ball(0xff8d27,0,.07,0,.162,.064,.154);
-  fire.chip(0xffe899,.008,.182,.008,.071,.212,.071,[.12,0,-.16]);
-  const ring=g.mesh(root,'Travelling hearth',mat),blaze=fire.mesh(ring,'Evening embers',new T.MeshBasicMaterial({vertexColors:true}));
+  const campfire=createCampfire(root,{name:'Travelling hearth',size:.86,bodyMaterial:mat,heat:0});
+  campfire.root.visible=false;
   const patch=herbs.mesh(root,'Yarrow on the verge',mat);
-  return {ring,blaze,patch};
+  return {campfire,patch};
 }
 
 export function createAlpineTraveller(scene,atlas,{store,horseFactory}={}){
   const root=new T.Group();scene.add(root);root.name='The travelling apothecary';root.visible=false;
   const mat=new T.MeshLambertMaterial({vertexColors:true}),{cart,wheels,hitch}=makeCart(root,mat);
-  const horse=horseFactory?.(root,mat)||animal(root,mat,true),dog=animal(root,mat,false),person=merchant(root,mat);
-  const {ring,blaze,patch}=bivouac(root,mat);
+  const horse=horseFactory?.(root,mat)||fallbackPony(root,mat),dog=makeScout(root),person=merchant(root,mat);
+  const {campfire,patch}=bivouac(root,mat);
+  const schedule=campRoutine(),{tent,sticks,bucket,water}=campEquipment(root,mat);
+  const tentN=new V(),brushN=new V(),grip=new V(),target=new V(),pitch=new T.Quaternion(),xAxis=new V(1,0,0);
+  let routine=null;
   const actorN=new V(),dogN=new V(),cartN=new V(),horseN=new V(),fireN=new V();
+  const dogHeading=new V();
   const axis=new V(),front=new V(),scratch=new V(),basis=new M(),frustum=new T.Frustum();
   const bounds=new T.Sphere(new V(),2.24),L=atlas.loop.length;
   const occupied=[cartN,horseN,dogN,actorN];
@@ -357,12 +348,43 @@ export function createAlpineTraveller(scene,atlas,{store,horseFactory}={}){
   let lastDeal='',handed=-Infinity,requested=-Infinity,playStart=-Infinity,playing=false,played=false;
   let fire=false,ready=false,stalled=0,roadWait=0,atHome=false,ownerS=0;
   let legDistance=0,sheltering=false,playTrip='';
+  const tapAt={traveller:-Infinity,horse:-Infinity,dog:-Infinity},turn={traveller:1,horse:1,dog:1},counts={traveller:0,horse:0,dog:0};
+  const cueCentre=new V(),cueHit=new V(),cueSphere=new T.Sphere();
+  // Small volumes follow these silhouettes without raycasting the horse skin.
+  const hitShapes=[
+    ['horse',horse.group,0,.56,-.15,.37],['horse',horse.group,0,.72,.24,.23],
+    ['horse',horse.group,0,.86,.48,.18],['traveller',person.group,0,.52,0,.19],
+    ['traveller',person.group,0,.74,.034,.127],
+    ['dog',dog.group,0,.18,-.055,.131],['dog',dog.group,0,.29,.135,.114]
+  ];
+  function pick(raycaster){
+    if(!root.visible||!Number.isFinite(lastUTC))return null;
+    let winner=null,distance=Infinity;
+    for(const [index,group,x,y,z,r] of hitShapes){
+      if(!group.visible)continue;
+      cueSphere.center.copy(group.localToWorld(cueCentre.set(x,y+(index==='traveller'?.192*ride:0),z)));
+      cueSphere.radius=r;
+      if(!raycaster.ray.intersectSphere(cueSphere,cueHit))continue;
+      const hit=cueHit.distanceTo(raycaster.ray.origin);
+      if(hit<distance){winner=index;distance=hit;}
+    }
+    return winner?{index:winner,distance}:null;
+  }
+  function tapIndex(index,camera){
+    if(!root.visible||(index==='traveller'&&!person.group.visible)||(index!=='horse'&&index!=='traveller'&&index!=='dog')||epoch-tapAt[index]<1.7)return false;
+    const group=index==='horse'?horse.group:index==='dog'?dog.group:person.group;
+    turn[index]=camera&&group.worldToLocal(cueCentre.copy(camera.position)).x<0?-1:1;
+    tapAt[index]=epoch;counts[index]++;
+    return true;
+  }
+  const cue=index=>{const elapsed=epoch-tapAt[index];return turn[index]*ease(elapsed/.19)*(1-ease((elapsed-.57)/.95));};
   try{lastDeal=store?.getItem(tradeKey)??'';playTrip=store?.getItem(playKey)??'';}catch{}
   function reset(){
     lastUTC=NaN;cycle=undefined;clockHour=undefined;
     atHome=playing=played=ready=fire=false;
     handed=requested=playStart=-Infinity;roadWait=stalled=0;root.visible=false;
-    where='unplaced';action='waiting';stage='away';stopName='';trip='';
+    where='unplaced';action='waiting';stage='away';stopName='';trip='';routine=null;
+    tapAt.traveller=tapAt.horse=tapAt.dog=-Infinity;
     if(!store)lastDeal=playTrip='';
   }
   const requestTrade=()=>{
@@ -390,6 +412,12 @@ export function createAlpineTraveller(scene,atlas,{store,horseFactory}={}){
   const homeVisit=()=>atHome?frame:null;
   function proofSeconds(kind,from=Date.now()/1000){
     const round=Math.floor((from+offset(from))/(3*day)),list=itinerary(atlas,round);
+    const cue=Object.hasOwn(campPreview,kind)?campPreview[kind]:null;
+    if(cue!==null){
+      // The second camp starts and finishes in the same three-day round.
+      const camp=list[3],target=(cue<0?camp.departure:camp.arrival)+cue;
+      return target-offset(target-offset(target));
+    }
     let row=list.find(r=>r.kind===kind);
     if(kind==='road')row=list[1];
     if(!row)throw new RangeError('Unknown caravan stop: '+kind);
@@ -427,7 +455,8 @@ export function createAlpineTraveller(scene,atlas,{store,horseFactory}={}){
     if(!Number.isFinite(lastUTC))return Infinity;
     let d=Infinity;
     for(let i=0;i<occupied.length;i++)d=Math.min(d,n.distanceTo(occupied[i])*atlas.radius-radii[i]);
-    if(fire)d=Math.min(d,n.distanceTo(fireN)*atlas.radius-.22);
+    if(routine?.ring)d=Math.min(d,n.distanceTo(fireN)*atlas.radius-.22);
+    if(routine?.tent)d=Math.min(d,n.distanceTo(tentN)*atlas.radius-.62);
     return d;
   }
 
@@ -442,14 +471,15 @@ export function createAlpineTraveller(scene,atlas,{store,horseFactory}={}){
     root.visible=(atHome||eye.distanceToSquared(cart.position)<max*max)&&frustum.intersectsSphere(bounds);
     return root.visible;
   }
-  function update(dt,{seconds,camera,weather,bridgeOccupied=false,dogN:host,friendN:friend}={}){
+  function update(dt,{seconds,camera,weather,noCampFire=false,bridgeOccupied=false,dogN:host,friendN:friend}={}){
     if(!Number.isFinite(seconds)){root.visible=false;return null;}
     const delta=Number.isFinite(dt)?Math.max(0,dt):0;
     const jump=!Number.isFinite(lastUTC)||Math.abs(seconds-lastUTC)>Math.max(delta*2,3)||seconds<lastUTC-.02;
-    if(jump){roadWait=stalled=0;playing=false;played=!!trip&&playTrip===trip;playStart=requested=-Infinity;}
+    if(jump){roadWait=stalled=0;playing=false;played=!!trip&&playTrip===trip;playStart=requested=-Infinity;tapAt.traveller=tapAt.horse=tapAt.dog=-Infinity;}
     if(bridgeOccupied&&!jump&&onRoad&&atlas.wrappedDelta(s,atlas.bridge)<-1.38&&atlas.wrappedDelta(s,atlas.bridge)>-2.33){
       roadWait+=delta;stalled+=delta;
     }else stalled=0;
+    const priorEpoch=epoch;
     lastUTC=seconds;epoch=seconds-roadWait;
     const {prev,next,moving,t,hour}=locate(epoch);
     age=t;onRoad=moving;atHome=!moving&&prev.kind==='home';
@@ -477,9 +507,10 @@ export function createAlpineTraveller(scene,atlas,{store,horseFactory}={}){
     const sign=Math.sign(prev.lane),sinceDeal=epoch-handed;
     const isHerb=where==='herbs',camp=where==='camp',outing=atHome&&lastDeal!==trip;
     const dusk=hour>=17||hour<7.3;
-    fire=camp&&dusk&&rest>.15;
+    routine=camp?schedule(t,prev.ageLimit,prev.arrival,noCampFire):null;
+    fire=camp&&routine.heat>0;
 
-    sheltering=wet&&camp;
+    sheltering=wet&&camp&&routine.tent>.9;
     const wanted=outing&&(t<=55||epoch-requested<42);
     const approach=atHome?Math.min(ease(t/6.8),ease((900-t)/9),
       Math.max(outing?1-ease((t-55)/5):0,
@@ -487,26 +518,35 @@ export function createAlpineTraveller(scene,atlas,{store,horseFactory}={}){
         sinceDeal>=0&&sinceDeal<9?1-ease((sinceDeal-3)/5):0)):0;
     ready=atHome&&approach>=.994&&lastDeal!==trip;
     const work=wrap(t,47),collect=isHerb?ease((work-8)/1.2)*(1-ease((work-14)/1.5)):0;
-    const side=sign*(camp||isHerb?1.626:.394);
-    const settleS=s-.33+(isHerb?.38*(1-Math.cos(work*tau/47)):0);
+    const side=sign*(camp?1.66:isHerb?1.626:.394);
+    const settleS=s-(camp?.315:.33)+(isHerb?.38*(1-Math.cos(work*tau/47)):0);
     let manS=mix(s+.234,settleS,rest),manLane=mix(lane,side,ease(rest/.64));
     if(atHome){
       manS=mix(mix(s+.234,s-.42,rest),L-.30,approach);
       manLane=mix(mix(lane,-.37,ease(rest/.55)),-.39,approach);
     }
+    if(camp&&rest===1){manS=s+routine.x;manLane=sign*routine.lane;}
     ownerS=atlas.loop.trim(manS);read(manS,manLane,actorN);
     const deal=atHome&&sinceDeal>=0&&sinceDeal<1.55;
-    action=moving?(stalled?'yield':'travel'):rest<.96?'dismount':
+    action=moving?(stalled?'yield':'travel'):rest<.96?(prev.ageLimit-t<3.4?'remount':'dismount'):
       atHome?(deal?'handoff':ready?'offer':approach>.02?'walk':'waterHorse'):
-      camp?(fire?(hour<5||hour>=23?'sleep':'warm'):'unpack'):
+      camp?routine.action:
       isHerb?(collect>.1?'pick':'search'):work<8?'barter':'sort';
     const away=atHome?ease((t-2.4)/3.15)*ease((900-t-2.4)/3.15):0;
-    let dogS=mix(s-.83,s-.92+.076*Math.sin(.62*wall),rest),dogLane=mix(lane,sign*(camp?1.26:.83),rest);
-    let bow=0,excited=0,dogPace=stalled?0:ramp;
+    // A parked dog has a fixed footprint. Breathing, listening and tail
+    // movement belong to the rig, never to the root on the snow.
+    let dogS=s-.83,dogLane=lane+campLane(prev)*(1-ease(distance/1.63));
+    if(moving)dogLane+=campLane(next)*(1-ease(remaining/1.63));
+    // Lie down, listen, then rest the chin. The head rises first on a tap
+    // or before departure. Use local time so a resumed camp is still asleep.
+    const bedAge=Math.min(t,wrap(hour-17,24)*3600);
+    const wakeIn=Math.min(prev.ageLimit-t,wrap(7.3-hour,24)*3600);
+    const nap=camp&&dusk?ease((Math.min(bedAge,wakeIn)-1)/1.25):0;
+    const chin=nap*ease((bedAge-12)/2.6)*ease((wakeIn-2.25)/.82);
+    let bow=0,excited=0;
     if(atHome){
       dogS=mix(dogS,L-.76,away);
       dogLane=mix(dogLane,.77,ease(t/2.4)*ease((900-t)/2.4));
-      if(t<5.6||t>894.4)dogPace=1;
       const pt=epoch-playStart;
       if(playing&&pt>=14){playing=false;played=true;}
       if(playing&&pt>=0){
@@ -514,41 +554,89 @@ export function createAlpineTraveller(scene,atlas,{store,horseFactory}={}){
         dogS+=1.41*u+2.77*dash-4.18*back;
         dogLane+=.259*ease((pt-1.12)/.77)*(1-ease((pt-13.47)/.49));
         bow=ease((pt-3.8)/.61)*(1-ease((pt-4.83)/.57));
-        excited=1;dogPace=(pt>1.5&&pt<3.8||pt>5.5&&pt<8.6||pt>10.6)?1:0;
+        excited=ease(pt/.3)*ease((14-pt)/.3);
       }
     }
+    dogHeading.copy(dogN);
     read(dogS,dogLane,dogN);
-    read(s+.36,sign*1.68,fireN);
+    read(s+site.fire[0],sign*site.fire[1],fireN);
     place(cart,cartN,s,horseN);place(horse.group,horseN,lead);
     const walking=stalled?0:ramp;
     wheels.rotation.x=legDistance/.212;
     const opposite=playing&&epoch-playStart>9.4;
-    const aim=atHome&&approach>.98?read(L+.12,-.39,new V()):camp||isHerb?fireN:cartN;
-    place(person.group,actorN,manS,ride>.68?horseN:aim,ride*.192+.09*Math.sin(ride*Math.PI));
-    const nose=playing?(opposite?read(dogS-.31,dogLane,new V()):read(dogS+.3,dogLane,new V())):
-      atHome?(friend??host??actorN):moving?cartN:actorN;
+    const aim=atHome&&approach>.98?read(L+.12,-.39,target):camp||isHerb?fireN:cartN;
+    // Use the parked shafts as a stable local compass, not two tiny route
+    // samples whose tangent can reverse on the inside of a hairpin.
+    person.group.visible=!routine?.inside;
+    place(person.group,actorN,manS,camp?target.subVectors(horseN,cartN).add(actorN):ride>.68?horseN:aim,ride*.192+.09*Math.sin(ride*Math.PI));
+    if(camp)person.group.rotateY(sign*routine.yaw);
+    const elapsed=jump||epoch-priorEpoch>.5?-1:stalled?0:epoch-priorEpoch;
+    // Face the true tangent on bends, crossing a lane or running back.
+    const advancing=elapsed>0&&dogHeading.distanceToSquared(dogN)>(.025*elapsed/atlas.radius)**2;
+    const nose=advancing?dogHeading.lerp(dogN,2):
+      playing?read(dogS+(opposite?-.31:.30),dogLane,dogHeading):
+      atHome?(friend??host??actorN):moving?cartN:camp?fireN:actorN;
     place(dog.group,dogN,dogS,nose);
-    ring.visible=fire;patch.visible=isHerb;
-    if(fire||isHerb){
-      place(fire?ring:patch,fireN,s+.36);
-      blaze.scale.y=(wet?.67:.97)+.14*Math.sin(wall*12)+.13*Math.sin(wall*19);
+    campfire.root.visible=camp&&routine.ring>.001;patch.visible=isHerb;
+    if(campfire.root.visible){
+      place(campfire.root,fireN,s+site.fire[0]);
+      campfire.root.scale.setScalar(.86*routine.ring);
     }
-    const grazes=rest*(.47+.44*Math.sin(wall*.72));
-    horse.pose(wall,walking,grazes,0,0,legDistance);hitch(horse);
-    dog.pose(wall,dogPace,bow||(!playing&&!moving?.34+.28*Math.sin(.85*wall):0),fire?.98:0,excited);
+    if(isHerb)place(patch,fireN,s+.36);
+    campfire.update(wall,fire?routine.heat*(1-.31*ease(weather?.snow??weather?.intensity??0)):0);
+    const grazes=rest*(.47+.44*Math.sin(wall*.72)),horseNod=cue('horse');
+    horse.pose(wall,walking,grazes*(1-.85*Math.abs(horseNod)),0,0,legDistance,horseNod);hitch(horse);
+    dog.pose(epoch,elapsed,bow||(!playing?rest*(.34+.28*Math.sin(.85*epoch)):0),nap,excited,cue('dog'),walking,dogS,chin,epoch-tapAt.dog);
     const reach=deal?ease(sinceDeal/.87):wanted&&ready?.32:0;
-    person.pose(wall,approach>.02&&approach<.98?1:0,ride,
-      action==='sleep'?.74:action==='warm'?.32:collect,reach,atHome&&(outing||deal));
+    person.pose(wall,camp?routine.walk:approach>.02&&approach<.98?1:0,ride,
+      camp?routine.bend:collect,camp?.82*routine.hold+.62*routine.strike:reach,
+      atHome&&(outing||deal),deal?0:cue('traveller')*(1-(routine?.hold??0)));
+    tent.visible=sticks.visible=bucket.visible=water.visible=false;
+    if(camp){
+      const c=routine;
+      if(c.tent>.001){
+        tent.visible=true;
+        read(s+site.shelter[0],sign*site.shelter[1],tentN);
+        place(tent,tentN,s+site.shelter[0],target.subVectors(horseN,cartN).add(tentN));
+        tent.scale.set(.28+.72*c.tent,c.tent,.20+.80*c.tent);
+      }
+      if(c.branches>.001){
+        sticks.visible=true;
+        read(s+site.brush[0],sign*site.brush[1],brushN);
+        place(sticks,brushN,s+site.brush[0],target.subVectors(horseN,cartN).add(brushN),.031);
+        person.campGrip(grip);
+        sticks.position.lerp(grip,c.pick).lerp(target.copy(campfire.root.position).addScaledVector(fireN,.085),c.drop);
+        sticks.quaternion.slerp(person.group.quaternion,c.pick);
+        sticks.scale.setScalar(c.branches);
+      }
+      if(c.pail>.001){
+        bucket.visible=true;person.campGrip(grip);
+        bucket.position.copy(grip);
+        bucket.quaternion.copy(person.group.quaternion).multiply(pitch.setFromAxisAngle(xAxis,1.78*c.pour));
+        bucket.scale.setScalar(c.pail);
+        if(c.pour>.35){
+          water.visible=true;
+          water.position.set(0,.073,.064).applyQuaternion(bucket.quaternion).add(grip);
+          target.copy(campfire.root.position).addScaledVector(fireN,.063).sub(water.position);
+          const length=target.length();water.quaternion.setFromUnitVectors(axis.set(0,-1,0),target.normalize());
+          water.scale.set(c.pour,length*(c.pour-.35)/.65,c.pour);
+        }
+      }
+    }
     cull(camera);
     return homeVisit();
   }
   function state(){
     return {kind:where,site:stopName,action,s:atlas.loop.trim(s),lane,
       actorN:actorN.toArray(),dogN:dogN.toArray(),cartN:cartN.toArray(),horseN:horseN.toArray(),
+      camp:routine?{tent:routine.tent,ring:routine.ring,heat:campfire.level,bundle:routine.branches,water:routine.pour,
+        sheltered:routine.inside,load:routine.batch,walking:routine.walk}:null,
       age,phase:stage,tradeDone:!!trip&&lastDeal===trip,ready,playing,played,fire,visible:root.visible,trip,
-      packed:ride,weatherShelter:sheltering};
+      packed:ride,weatherShelter:sheltering,scout:dog.state(),
+      taps:{...counts},attention:{traveller:cue('traveller'),horse:cue('horse'),dog:cue('dog')}};
   }
   function look(){return atlas.chart.ll((atHome?actorN:cartN).toArray());}
-  return {root,update,cull,state,homeVisit,acceptTrade,clearance,actorN,dogN,cartN,horseN,
+  return {root,update,cull,state,pick,tapIndex,homeVisit,acceptTrade,clearance,actorN,dogN,cartN,horseN,campfire,
+    tapWitnesses(){return hitShapes.filter(([,g])=>g.visible).map(([id,g,x,y,z])=>[id,g.localToWorld(new V(x,y+(id==='traveller'?.192*ride:0),z))]);},
     get frame(){return homeVisit();},proofSeconds,reset,look};
 }

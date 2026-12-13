@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {spruce,leafPrint} from './alpine-canopies.js';
 import { Facets,card } from './winter-mesh.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 const V=T.Vector3, Y=new V(0,1,0), TAU=Math.PI*2;
@@ -82,6 +83,53 @@ export function growWinterFirs(root,map,locations){
     }
     mesh.instanceMatrix.needsUpdate=true;root.add(mesh);meshes.push(mesh);calls++;triangles+=geom.index.count/3*items.length;
   }
-  return {meshes,count:locations.length,calls,triangles,update(seconds){t.value=seconds;}};
+  // The nearest saplings share the world spruce silhouette and their
+  // original transforms, wind shader, shadow, and interaction identities.
+  const warmMat=card();warmMat.map=leafPrint();warmMat.onBeforeCompile=mat.onBeforeCompile;
+  warmMat.addEventListener('dispose',()=>warmMat.map.dispose());
+  const models=meshes.map((mesh,variant)=>{
+    const winter=mesh.geometry;
+    const thawed=spruce(2,variant),color=thawed.attributes.color,source=color.array.slice();
+    mesh.addEventListener('dispose',()=>{(mesh.geometry===winter?thawed:winter).dispose();});
+    return {mesh,winter,thawed,color,source};
+  });
+  if(meshes.length)meshes[0].addEventListener('dispose',()=>{
+    (meshes[0].material===mat?warmMat:mat).dispose();
+  });
+  const originalBrush=new Map();
+  const low=new T.Color(),top=new T.Color(),mix=new T.Color();
+  let look=null;
+  function setSeasonLook(season,rocks=[]){
+    const next=season?.lab&&season.name!=='winter'?season.name:null;
+    if(look===next)return;
+    look=next;
+    const early=look==='spring',fall=look==='autumn';
+    for(const {mesh,winter,thawed,color,source} of models){
+      mesh.geometry=look?thawed:winter;mesh.material=look?warmMat:mat;
+      if(!look)continue;
+      const {position}=thawed.attributes;
+      for(let i=0;i<color.count;i++){
+        const y=Math.max(0,position.getY(i)-.22);
+        color.setXYZ(i,source[3*i]*(1+(early?.56:fall?.72:0)*y),
+          source[3*i+1]*(1+(early?.27:fall?-.11:0)*y),source[3*i+2]*(1-(early?.27:fall?.34:0)*y));
+      }
+      color.needsUpdate=true;
+    }
+    low.set(fall?0x97482b:0x417348);top.set(fall?0xfda744:early?0xbedf68:0x97b544);
+    for(const mesh of rocks){
+      const color=mesh.geometry.attributes.color;
+      if(!color)continue;
+      if(!originalBrush.has(color))originalBrush.set(color,color.array.slice());
+      const source=originalBrush.get(color);
+      if(!look)color.array.set(source);
+      else for(let i=0;i<color.count;i++){
+        if(source[3*i+1]<.55||source[3*i+2]<.49)continue;
+        mix.copy(low).lerp(top,.59+.26*Math.cos(i*.041));
+        color.setXYZ(i,mix.r,mix.g,mix.b);
+      }
+      color.needsUpdate=true;
+    }
+  }
+  return {meshes,setSeasonLook,count:locations.length,calls,triangles,update(seconds){t.value=seconds;}};
 }
 

@@ -7,4 +7,7 @@
     <string name="alpine_bears">A glimpse of the bear family</string>
     <string name="alpine_traveller">The travelling merchant stops by</string>
     <string name="alpine_traveller_camp">The merchant’s camp on the far side</string>
+    <string name="alpine_camp_setup">Pitch camp</string>
+    <string name="alpine_camp_tend">Tend the campfire</string>
+    <string name="alpine_camp_pack">Pack up camp</string>
 </resources>

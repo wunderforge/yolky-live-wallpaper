@@ -51,13 +51,38 @@ export function winterPack(){
  const mx=new T.Matrix4(),turn=new T.Matrix4(),joint=new T.Matrix4(),e=new T.Euler();
  const pivot=new T.Vector3(),center=new T.Vector3(),s=new T.Vector3(),tint=new T.Color();
  const length=25*16;
- return function rig(name,actors){
+ // Three's stock instanced raycast sees the bind pose, not the GPU pose.
+ // Share one CPU scratch mesh, skinning only potential hits on release.
+ const scratch=new T.BufferGeometry().setIndex(geometry.index);
+ const {position,jointIds,strength}=geometry.attributes;
+ const posed=new T.BufferAttribute(new Float32Array(position.array.length),3);
+ scratch.setAttribute('position',posed);
+ scratch.boundingSphere=new T.Sphere(new T.Vector3(),3.6);
+ const probe=new T.Mesh(scratch,new T.MeshBasicMaterial({side:T.DoubleSide}));
+ const bounds=new T.Sphere(),hits=[];
+ function skin(rows,base){
+   for(let vertex=0;vertex<position.count;vertex++){
+     const p=vertex*3,x=position.array[p],y=position.array[p+1],z=position.array[p+2];
+     let dx=0,dy=0,dz=0,total=0;
+     for(let k=4*vertex;k<4*vertex+4;k++){
+       const w=strength.array[k];
+       if(!w)continue;
+       const i=base+jointIds.array[k]*16;
+       dx+=w*(rows[i]*x+rows[i+4]*y+rows[i+8]*z+rows[i+12]);
+       dy+=w*(rows[i+1]*x+rows[i+5]*y+rows[i+9]*z+rows[i+13]);
+       dz+=w*(rows[i+2]*x+rows[i+6]*y+rows[i+10]*z+rows[i+14]);
+       total+=w;
+     }
+     posed.setXYZ(vertex,dx/total,dy/total,dz/total);
+   }
+ }
+ return function rig(name,actors,variant){
    const root=new T.Group();root.name=name;
    const rows=new Float32Array(length*actors.length);
    const palette=new T.DataTexture(rows,100,actors.length,T.RGBAFormat,T.FloatType);
    palette.needsUpdate=true;
    const coat=material(palette),shade=new T.MeshBasicMaterial({color:0x253249,transparent:true,depthWrite:false,opacity:.24});
-   const wolves=new T.InstancedMesh(geometry,coat,actors.length);
+   const wolves=new T.InstancedMesh(variant?.skin?.(geometry)??geometry,coat,actors.length);
    const contact=new T.InstancedMesh(disc,shade,actors.length);
    wolves.name='Graphite pack | V25 companion skin';contact.name='Contact';
    for(const o of [wolves,contact]){
@@ -84,6 +109,7 @@ export function winterPack(){
      turn.makeRotationFromEuler(e.set(pitch,a.turn,.11*a.listen*Math.sin(t*1.9),'YXZ'));
      turn.setPosition(center.copy(pivot).applyMatrix4(turn).negate().add(pivot));
      for(let k=4;k<=6;k++)joint.fromArray(rows,base+16*k).premultiply(turn).toArray(rows,base+16*k);
+     variant?.tail?.(rows,base,a,t);
      const size=a.size*.303,short=a.pup?.84:1;
      center.copy(a.point).addScaledVector(a.n,.004-.045*size*nap*short+.045*a.jump);
      wolves.setMatrixAt(i,mx.compose(center,a.rotation,s.set(size*(a.pup?1.06:1),size*short,size*short)));
@@ -96,6 +122,21 @@ export function winterPack(){
      wolves.count=contact.count=count;
      wolves.instanceMatrix.needsUpdate=contact.instanceMatrix.needsUpdate=palette.needsUpdate=true;
    }
-   return {root,write};
+   function pick(raycaster){
+     if(!root.visible||!wolves.visible||coat.opacity<.01)return null;
+     let nearest=null;
+     for(let i=0;i<wolves.count;i++){
+       wolves.getMatrixAt(i,probe.matrixWorld);
+       probe.matrixWorld.premultiply(wolves.matrixWorld);
+       bounds.copy(scratch.boundingSphere).applyMatrix4(probe.matrixWorld);
+       if(!raycaster.ray.intersectsSphere(bounds))continue;
+       skin(rows,i*length);hits.length=0;
+       raycaster.intersectObject(probe,false,hits);
+       if(hits.length&&(!nearest||hits[0].distance<nearest.distance))
+         nearest={distance:hits[0].distance,actor:actors[i]};
+     }
+     return nearest;
+   }
+   return {root,write,pick};
  };
 }

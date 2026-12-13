@@ -1,7 +1,9 @@
 import * as T from 'three';
+import {snowGum,spruce,leafPrint} from './alpine-canopies.js';
+import {seasonWash,broadleaf,blossom,wildflowers} from './alpine-season-art.js';
 import { Facets } from './winter-mesh.js';
 
-const sectors=384;
+const sectors=384,manualLooks=new Set(['spring','summer','autumn','winter']);
 const V=T.Vector3, Y=new V(0,1,0), tau=2*Math.PI;
 const smooth=(lo,hi,x)=>T.MathUtils.smoothstep(x,lo,hi);
 function random(seed){
@@ -35,14 +37,15 @@ function paper(){
 }
 // Two differently oriented washes remove the combing of a single planar
 // projection on a sphere. Pigment follows meadow / scree / water separately.
-function surface(tex,wet,cover,seasons){
+function surface(tex,wet,cover,seasons,lab,radius){
   const mat=new T.MeshLambertMaterial({vertexColors:true,map:tex,transparent:wet,opacity:wet?.975:1});
-  mat.customProgramCacheKey=()=>wet?'glacial-ripples':'alpine-wash';
+  mat.customProgramCacheKey=()=>(wet?'glacial-ripples':'alpine-wash')+(lab?'-seasons':'');
   mat.onBeforeCompile=shader=>{
+    if(lab)shader.uniforms.lab=lab;
     shader.uniforms.coverAmount=cover;shader.uniforms.alpineSeason=seasons;
     shader.vertexShader='varying vec3 atlasPoint; attribute float sward; varying float grassy;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n atlasPoint=position;grassy=sward;');
-    shader.fragmentShader='varying vec3 atlasPoint; uniform float coverAmount; uniform vec4 alpineSeason; varying float grassy;\n'+shader.fragmentShader.replace('#include <map_fragment>','').replace('#include <color_fragment>',`
+    shader.fragmentShader=(lab?'uniform vec4 lab;\n':'')+'varying vec3 atlasPoint; uniform float coverAmount; uniform vec4 alpineSeason; varying float grassy;\n'+shader.fragmentShader.replace('#include <map_fragment>','').replace('#include <color_fragment>',`
       #include <color_fragment>
       vec3 washA=texture2D(map,vMapUv*.51).rgb;
       vec3 washB=texture2D(map,vec2(atlasPoint.z+.38*atlasPoint.x,atlasPoint.x-.42*atlasPoint.y)*.73).rgb;
@@ -68,6 +71,7 @@ function surface(tex,wet,cover,seasons){
         diffuseColor.rgb+=fleck*mix(vec3(.12,.11,.095),vec3(.23,.20,.05),pasture)*(.78-.4*ice);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.89,.95),frost*(.29+.23*pasture-.12*soil));
       `}
+      ${lab?seasonWash(wet,radius):''}
     `);
   };
   return mat;
@@ -393,17 +397,44 @@ function dress(group,cells,atlas,opts){
   const reedMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
   const M=new T.Matrix4(),q=new T.Quaternion(),spin=new T.Quaternion(),at=new V(),scale=new V();
   const fir=evergreen(false),small=evergreen(true),stone=shingle(),rush=rushes();
-  const treeMeshes=[],repack=[];
-  for(const [arr,geo,name] of [[trees,fir,'Blue spruce'],[rocks,stone,'Moraine'],[reeds,rush,'Delta reeds']]){
+  const treeMeshes=[],rockMeshes=[],treeSlots=new Map(),repack=[];
+  const assets=[small,fir,stone,rush,mat,reedMat];
+  const populations=[[trees,fir,'Blue spruce'],[rocks,stone,'Moraine'],[reeds,rush,'Delta reeds']];
+  let leaf,bloom,distantLeaf,orbitLeaf,orbitFir,canopy;
+  const thawed=new Map();
+  if(opts.lab){
+    // Keep stems all the way out to orbit. Reuse each geometry across
+    // spring, summer and autumn: only the grove tint changes.
+    canopy=new T.MeshLambertMaterial({vertexColors:true,map:leafPrint()});
+    assets.push(canopy,canopy.map);
+    thawed.set(fir,spruce(2));thawed.set(small,spruce(1));orbitFir=spruce(0);
+    leaf=snowGum(2);distantLeaf=snowGum(1);orbitLeaf=snowGum(0);bloom=blossom();
+    assets.push(...thawed.values(),orbitFir,leaf,distantLeaf,orbitLeaf,bloom);
+    {
+      const copy=stone.clone(),c=copy.attributes.color;
+      const cold=new T.Color(0x928e85),sun=new T.Color(0xc2b69f),t=new T.Color();
+      for(let j=0;j<c.count;j++)if(c.getY(j)>.302){
+        t.copy(cold).lerp(sun,smooth(.29,1,c.getY(j)));
+        c.setXYZ(j,t.r,t.g,t.b);
+      }
+      assets.push(copy);thawed.set(stone,copy);
+    }
+    const stands=trees.filter(item=>(item.stand=broadleaf(item.n,item.kind)));
+    populations.push([stands,leaf,'Snow gum groves'],[wildflowers(atlas,random(7465),obstacleClearance),bloom,'Alpine wildflowers']);
+  }
+  for(const [arr,geo,name] of populations){
     if(!arr.length)continue;
     const groups=cells.map(()=>[]);
-    const mesh=new T.InstancedMesh(geo,geo===rush?reedMat:mat,arr.length);
+    const tree=geo===fir||geo===leaf,plant=geo===rush||geo===bloom;
+    const mesh=new T.InstancedMesh(geo,plant?reedMat:mat,arr.length);
     mesh.name=name;mesh.receiveShadow=true;mesh.frustumCulled=false;
     group.add(mesh);
-    if(geo===fir)treeMeshes.push(mesh);
+    if(tree)treeMeshes.push(mesh);
+    if(geo===stone)rockMeshes.push(mesh);
     const sphere=new T.Sphere();
     for(const item of arr){
       const {n,height,width,size}=item;
+      if(geo===leaf){groups[bin(n)].push(item);continue;}
       q.setFromUnitVectors(Y,n).multiply(spin.setFromAxisAngle(Y,item.spin));
       if(geo===fir){
         scale.set(height*width,height,height*width);
@@ -416,38 +447,89 @@ function dress(group,cells,atlas,opts){
         at.copy(n).multiplyScalar(R+height-.012);
         item.tint=new T.Color(item.crag?0x95a3b1:item.tuft?0xc9e4a5:geo===stone&&item.wet?0x91a4ad:0xffffff);
       }
+      // The root-to-crown sphere also covers the tap rotation. A margin
+      // below the ground line keeps the bole planted on a sloping bank.
+      const centre=at.clone();
+      if(tree)centre.addScaledVector(n,height*.45);
       item.transform=M.compose(at,q,scale).clone();
+      if(!geo.boundingSphere)geo.computeBoundingSphere();
+      item.bound=tree?new T.Sphere(centre,.71*Math.max(scale.x,height)):
+        geo.boundingSphere.clone().applyMatrix4(item.transform);
+      // Matrix4 retains the simulation transform; the GPU copy is already
+      // packed, avoiding sixteen per-element conversions on every drag.
+      item.packed=new Float32Array(item.transform.elements);
       const i=bin(n);groups[i].push(item);
       sphere.center.copy(at);sphere.radius=scale.y+.04;
       cells[i].bound.union(sphere);
       cells[i].max=Math.max(cells[i].max,at.length()+scale.y);
     }
-    const distant=geo===fir?new T.InstancedMesh(small,mat,arr.length):null;
-    if(distant){distant.frustumCulled=false;distant.name='Windbreaks';group.add(distant);treeMeshes.push(distant);}
-    repack.push(far=>{
-      mesh.visible=!far||geo!==rush;
-      if(!mesh.visible)return;
-      mesh.geometry=far&&geo===fir?small:geo;
+    const closeItems=[],farItems=[];
+    const distant=tree?new T.InstancedMesh(geo===fir?small:distantLeaf,mat,arr.length):null;
+    if(distant){
+      distant.frustumCulled=false;distant.name='Windbreaks';group.add(distant);treeMeshes.push(distant);
+      treeSlots.set(mesh,closeItems);treeSlots.set(distant,farItems);
+      // Keep pick identities separate from the compacted GPU indices.
+      if(geo===fir)for(let i=0;i<arr.length;i++)arr[i].pickId=i;
+    }
+    const radius=R+5.8;
+    mesh.boundingSphere=new T.Sphere(new V(),radius);
+    if(distant)distant.boundingSphere=new T.Sphere(new V(),radius);
+    function upload(m,count){
+      for(const attr of [m.instanceMatrix,m.instanceColor]){
+        attr.clearUpdateRanges();attr.addUpdateRange(0,count*attr.itemSize);attr.needsUpdate=true;
+      }
+    }
+    let oldLook;
+    repack.push((far,season,visible,eye)=>{
+      const warm=season?.lab&&season.name!=='winter';
+      if((plant&&far)||(geo===bloom&&!(warm&&season.flower>.1))||(geo===leaf&&!warm)){
+        mesh.visible=false;mesh.count=0;closeItems.length=farItems.length=0;
+        if(distant){distant.visible=false;distant.count=0;}
+        return;
+      }
+      mesh.geometry=warm?(thawed.get(geo)??geo):geo;
+      if(tree)mesh.material=distant.material=warm?canopy:mat;
+      if(geo===fir)distant.geometry=warm?(far?orbitFir:thawed.get(small)):small;
+      if(geo===leaf)distant.geometry=far?orbitLeaf:distantLeaf;
+      const tintChange=geo===leaf&&oldLook!==season?.name;
+      let closeChanged=false,farChanged=false;
+      oldLook=season?.name;
       let count=0,minor=0;
+
       for(let i=0;i<sectors;i++)if(cells[i].visible)for(const item of groups[i]){
-        if(distant&&(far||cells[i].distant)){
+        if(geo===fir&&warm&&item.stand)continue;
+        if(geo===bloom&&item.rank>season.flower)continue;
+        if(visible&&!visible(item.bound))continue;
+        const tint=geo===leaf?item.stand[season.name]:item.tint;
+        if(distant&&(far||(warm&&eye?eye.distanceToSquared(item.bound.center)>(12.55*item.height)**2:cells[i].distant))){
           item.mesh=distant;item.index=minor;
-          distant.setMatrixAt(minor,item.transform);distant.setColorAt(minor,item.tint);minor++;
-        }else if(geo===fir||item.crag||(!far&&!cells[i].distant)){
+          if(tintChange||farItems[minor]!==item){
+            farChanged=true;farItems[minor]=item;
+            distant.instanceMatrix.array.set(item.packed,16*minor);distant.setColorAt(minor,tint);
+          }
+          minor++;
+        }else if(tree||item.crag||(!far&&!cells[i].distant)){
           item.mesh=mesh;item.index=count;
-          mesh.setMatrixAt(count,item.transform);mesh.setColorAt(count,item.tint);count++;
+          if(tintChange||closeItems[count]!==item){
+            closeChanged=true;closeItems[count]=item;
+            mesh.instanceMatrix.array.set(item.packed,16*count);mesh.setColorAt(count,tint);
+          }
+          count++;
         }
       }
       mesh.count=count;mesh.visible=count>0;
-      if(count){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;}
+      closeItems.length=count;
+      if(count&&closeChanged)upload(mesh,count);
       if(distant){
         distant.count=minor;distant.visible=minor>0;
-        if(minor){distant.instanceMatrix.needsUpdate=true;distant.instanceColor.needsUpdate=true;}
+        farItems.length=minor;
+        if(minor&&farChanged)upload(distant,minor);
       }
     });
   }
-  return {trees,rocks,treeMeshes,obstacleClearance,assets:[small,fir,stone,rush,mat,reedMat],
-    detailLevel(far){for(const pack of repack)pack(far);}};
+  return {trees,rocks,treeMeshes,rockMeshes,obstacleClearance,assets,
+    treeAt(mesh,index){return treeSlots.get(mesh)?.[index];},
+    detailLevel(far,season,visible,eye){for(const pack of repack)pack(far,season,visible,eye);}};
 }
 
 // Cache only the immutable relief. Trees and contacts are cheap and depend
@@ -547,7 +629,8 @@ export function createAlpineTerrain(scene,atlas,opts={}){
   const group=new T.Group(),groundMeshes=[],waterMeshes=[],cells=[],batches=[];
   group.name='Alpine catchment';scene.add(group);
   const tex=paper(),cover={value:0},seasons={value:new T.Vector4(0,0,0,0)},
-    land=surface(tex,false,cover,seasons),water=surface(tex,true,cover,seasons);
+    lab=opts.lab?{value:new T.Vector4(0,0,0,0)}:null,
+    land=surface(tex,false,cover,seasons,lab,atlas.radius),water=surface(tex,true,cover,seasons,lab,atlas.radius);
   let decor;
   const read=reader(opts.bake,atlas),p=new V();
   for(const low of [false,true]){
@@ -585,29 +668,48 @@ export function createAlpineTerrain(scene,atlas,opts={}){
     batches.push([staticBatch(group,rows[0],land,'Alpine relief'),staticBatch(group,rows[1],water,'Glacial water')]);
   }
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
-  let previous;
+  const lastView=new T.Matrix4(),axis=new V();
+  let previous,previousLab,sin,cos2,core,whole;
+  // A coarse terrain sector spans several metres; a distant root may
+  // project well beyond the screen even when one corner of the cell shows.
+  // Retain ambiguous limb cases and cull only fully hidden bounding balls.
+  function visible(ball){
+    if(!whole&&!frustum.intersectsSphere(ball))return false;
+    const p=ball.center,b=ball.radius,z=axis.dot(p);
+    if(z+b>=core*sin)return true;
+    const d=core-z*sin-b;
+    return d<=0||cos2*(p.lengthSq()-z*z)>=d*d;
+  }
   const tone=x=>Number.isFinite(x)?T.MathUtils.clamp(x,0,1):0;
   function update(camera,snow=0,season){
     seasons.value.set(tone(season?.meadowWarmth),tone(season?.autumn),tone(season?.green),tone(season?.groundFrost));
     cover.value=Number.isFinite(snow)?T.MathUtils.clamp(snow,0,1):0;
-    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    const selection=lab&&season?.lab===true&&manualLooks.has(season.name)?season.name:null;
+    if(previous!==undefined&&previousLab===selection&&lastView.equals(matrix))return;
+    lastView.copy(matrix);frustum.setFromProjectionMatrix(matrix);
     const eye=camera.position,inner=atlas.radius-.32;
     const tangent=Math.sqrt(Math.max(0,eye.lengthSq()-inner*inner));
     const distance=eye.length(),far=distance>35.5;
-    let changed=previous!==far;previous=far;
+    let changed=previous!==far;
+    if(lab&&previousLab!==selection)lab.value.set(selection?1:0,tone(season?.waterIce),tone(season?.ridgeDry),tone(season?.flower));
+    previous=far;previousLab=selection;
     for(const cell of cells){
       const {bound,max}=cell;
       const projected=eye.dot(bound.center);
       const angleSupport=inner*inner-tangent*Math.sqrt(Math.max(0,max*max-inner*inner));
       const visible=projected+distance*bound.radius>angleSupport*(angleSupport>0?inner/max:max/inner)&&frustum.intersectsSphere(bound);
       const distant=eye.distanceToSquared(bound.center)>(distance-inner+2.3)**2;
-      if(distant!==cell.distant){cell.distant=distant;if(visible)changed=true;}
+      cell.distant=distant;
       if(cell.visible!==visible){cell.visible=visible;changed=true;}
     }
-    if(!changed)return;
-    for(const refresh of batches[0])refresh(cells,!far);
-    for(const refresh of batches[1])refresh(cells,far);
-    decor.detailLevel(far);
+    if(changed){
+      for(const refresh of batches[0])refresh(cells,!far);
+      for(const refresh of batches[1])refresh(cells,far);
+    }
+    whole=far&&frustum.planes.every(plane=>plane.constant>=atlas.radius+5.8);
+    axis.copy(eye).normalize();core=inner;sin=inner/distance;cos2=1-sin*sin;
+    decor.detailLevel(far,selection?season:null,visible,eye);
   }
   function dispose(){
     const resources=new Set([land,water,tex,...decor.assets]);

@@ -15,12 +15,14 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Locale;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 /** A network-free WebView shared by the preview and the Android wallpaper engine. */
 final class SnowWebView {
     private static final String HOST="appassets.androidplatform.net";
-    private static final String ROOT="https://"+HOST+"/index.html?map=approved&world=alpine&quality=";
+    private static final String ROOT="https://"+HOST+"/index.html?map=approved&climate=melbourne&world=alpine&quality=";
+    private static final WeakHashMap<WebView,String> pendingSeasons=new WeakHashMap<>();
     private SnowWebView(){}
 
     static WebView create(Context context){return create(context,false,false);}
@@ -53,6 +55,11 @@ final class SnowWebView {
             }
         });
         v.setWebViewClient(new WebViewClient(){
+            @Override public void onPageFinished(WebView w,String url){
+                // Sleep may have happened between loadUrl and the first document.
+                if(applied&&w.isAttachedToWindow())syncCycle(w);
+                if(!forWallpaper&&pendingSeasons.containsKey(w))sendSeason(w);
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest req){
                 return !HOST.equals(req.getUrl().getHost())||!"https".equals(req.getUrl().getScheme());
             }
@@ -86,24 +93,42 @@ final class SnowWebView {
                 return true;
             }
         });
-        v.loadUrl(ROOT+"snowWall&native=1"+(applied?"&keepOrbit=1":forWallpaper?"":"&preview=1"));
+        v.loadUrl(ROOT+"snowWall&native=1"+(applied?"&keepOrbit=1&session="+SnowWallpaperService.SESSION+
+            "&wake="+SnowWallpaperService.currentCycle():forWallpaper?"":"&preview=1"));
         return v;
+    }
+    static void syncCycle(WebView v){
+        // No native bridge or re-navigation: preserve simulation and renderer.
+        // Remember callbacks delivered while the scene modules are still loading.
+        v.evaluateJavascript("window.__snowCycle=Math.max(window.__snowCycle||0,"+
+            SnowWallpaperService.currentCycle()+");window.__snowHome?.(window.__snowCycle)",null);
     }
     static void reviewMoment(WebView v,String mode){
         switch(mode){
+            case "season-spring":case "season-summer":case "season-autumn":case "season-winter":case "season-live":
             case "weather-clear":case "weather-light":case "weather-heavy":case "weather-auto":
             case "friend":case "night":case "wolf":case "pack-den":case "wolf-hare":case "wolf-deer":case "hearth":
             case "sky-now":case "sky-noon":case "sky-tonight":case "sky-other-season":case "sky-winter-core":
             case "life-auto":case "life-empty":case "life-food":case "life-turn":case "pounce":
             case "owner":case "chores":case "visitors":case "food":case "water":case "sleep":case "trot":case "ramble":
             case "bakery":case "alpine-walk":case "shore-visit":case "alpine-overview":case "forest-bears":
-            case "traveller-home":case "traveller-camp":break;
+            case "traveller-home":case "traveller-camp":case "traveller-camp-setup":case "traveller-camp-tend":case "traveller-camp-pack":break;
             default:mode="";
         }
         final String safe=mode;
+        if(safe.startsWith("season-")){pendingSeasons.put(v,safe);sendSeason(v);return;}
+        pendingSeasons.remove(v);
         v.evaluateJavascript("typeof window.__yolkyMoment==='function' && (window.__yolkyMoment('"+safe+"'),true)",
           ok->{if(!"true".equals(ok)&&v.isAttachedToWindow())
                v.loadUrl(ROOT+"snowWall&native=1&preview=1&review="+safe);});
+    }
+    private static void sendSeason(WebView v){
+        final String mode=pendingSeasons.get(v);
+        if(mode==null||!v.isAttachedToWindow())return;
+        // Never reload a busy GLB during boot. Keep the newest requested season
+        // both on the Java side (across page finish) and in this renderer document.
+        v.evaluateJavascript("(function(){var k='"+mode+"';if(typeof window.__yolkyMoment==='function')return window.__yolkyMoment(k)===true;window.__yolkyPendingSeason=k;return false;})()",
+            ok->{if("true".equals(ok)&&mode.equals(pendingSeasons.get(v)))pendingSeasons.remove(v);});
     }
     private static WebResourceResponse error(int code,String reason){
         return new WebResourceResponse("text/plain","UTF-8",code,reason,Collections.emptyMap(),

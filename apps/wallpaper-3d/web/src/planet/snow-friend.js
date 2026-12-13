@@ -184,11 +184,13 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
  // out of the old passing bay and follows the far edge of the meadow.
  // q is continuous walked distance through the bend, never a spawn point.
  const alpine=RADIUS>LEGACY_RADIUS&&!!map.nodes?.bridge;
+ const porchPaws=map.loop.read(.65,new V()).clone();
  const turnout=-2.34,spur=-.98;
+ const bellSeatS=.17,bellSeatSide=.94;
  const river=alpine?map.wrappedDelta(map.nodes.bridge.s,0)+.089+spur:0;
  const grassy=river+2.21;
  const tripKey='yolky.snow.husky.bank.v1';
- let outgoing=0,excursions=0,drinks=0,shared=0,trip=null,resume=null,focus=null,savedAt=-Infinity;
+ let outgoing=0,excursions=0,drinks=0,shared=0,trip=null,resume=null,focus=null,savedAt=-Infinity,calledHome=false,bellSession=false,bellSeat=false,togetherAt=Infinity;
  const sharedN=new V(),riverAim=new V();
  function setLeg(name,duration=0,to=q,speed=0){
    phase(name,duration,to,speed);
@@ -377,7 +379,8 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
    const bend=clamp((-z-1.1)/.52,0,1);
    const road=hike&&hike.stage!=='bay';
    const s=road?z:alpine&&z<turnout?z-spur:z>=-1.10?z:-1.1-.26*bend*(2-bend);
-   const lane=road?(hike.stage==='out'?spur*smooth(s,-2.43,-1.36):(hike.exitLane||0)*(1-smooth(s,hike.exitQ??-2,-.64))):visitorArc?.19*smooth(s,-.81,-.37)*(1-smooth(s,-.18,.38)):z>=-1.10?.052*Math.sin(5*z)*smooth(z,-1.1,-.6):z-s;
+   const ordinary=road?(hike.stage==='out'?spur*smooth(s,-2.43,-1.36):(hike.exitLane||0)*(1-smooth(s,hike.exitQ??-2,-.64))):visitorArc?.19*smooth(s,-.81,-.37)*(1-smooth(s,-.18,.38)):z>=-1.10?.052*Math.sin(5*z)*smooth(z,-1.1,-.6):z-s;
+   const lane=ordinary+(bellSeat?bellSeatSide*smooth(s,-.45,bellSeatS):0);
    map.trailBed(map.loop,s,out,p,tangent);
    axis.crossVectors(out,tangent).normalize();
    out.addScaledVector(axis,lane/RADIUS).normalize();
@@ -385,6 +388,7 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
  }
  function reset(kind=''){
    hike=null;shoreSeen=false;lookYaw=0;visitorArc=false;
+   calledHome=bellSession=bellSeat=false;togetherAt=Infinity;
    responded=false;review=kind;
    excursions=drinks=shared=0;trip=focus=resume=null;f.away=false;savedAt=-Infinity;
    outgoing=alpine?(kind==='ramble'?1.7:range(21,49)):Infinity;
@@ -407,6 +411,11 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
    if(!f.visible||!viewerN||f.phase==='greet')return false;
    if(trip)trip.paused={name:f.phase,remaining:Math.max(.03,limit-age),dest,pace};
    viewer=viewerN;endGame();phase('greet',3.56);return true;
+ }
+ function requestHome(){
+   if(!f.visible||calledHome||f.phase==='bell-wait')return false;
+   viewer=null;endGame();calledHome=bellSession=true;
+   return true;
  }
  function accept(){
    if(hike||trip||asleep||!f.nearby||f.phase==='alarm'||f.playing||f.distance>1.15||f.phase==='greet'||f.phase==='yield')return false;
@@ -442,6 +451,56 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
  }
  function decide(sleeping,busy,night,passing,meeting,cueN,dogS,alert,dogN,awayCue,dogPath,shore,traveler){
    if(!meeting)responded=false;
+   // The dog at home may need to vacate the narrow path to let its
+   // returning friend in. A door-bell hold must not disable the turnout.
+   if((calledHome||f.phase==='bell-wait'||f.phase==='bell-yield')&&!trip&&!hike&&
+     !bellSeat&&dogPath===map.loop&&dogS>-5.45&&dogS<.27&&
+     (f.phase==='bell-yield'||passing&&f.s<dogS-.05)){
+     calledHome=true;
+     if(f.phase!=='bell-yield')phase('bell-yield',0,turnout,1.32);
+     return;
+   }
+   if(calledHome){
+     // Finish existing exit geometry through its own route. Never reset q
+     // or switch its coordinate system while the dog is mid-stride.
+     if(hike&&shoreWalk(false,dogS,dogPath,dogN))return;
+     if(visitorArc&&reception(null,dogS))return;
+     if(trip){
+       if(!trip.back){trip.noticed=true;trip.paused=null;walkHome();}
+       travelPlan(night,passing,dogS,dogN,null,cueN,alert,dogPath);
+       return;
+     }
+     // If already ahead in the short shared passage, go forward out of
+     // its way rather than reversing into the other dog to reach the bay.
+     if(alpine)bellSeat=true;
+     const seat=bellSeat?bellSeatS:-.61;
+     if(Math.abs(q-seat)<.012){calledHome=false;focus=null;togetherAt=Infinity;phase('bell-wait');return;}
+     if(f.phase!=='bell-run'){focus=null;phase('bell-run',0,seat,1.32);}
+     return;
+   }
+   if(bellSession&&!calledHome&&f.phase==='greet'){
+     if(age<limit)return;
+     viewer=null;phase('bell-wait');
+   }
+   if(f.phase==='bell-wait'){
+     // Branch parameters can look like the homestead's loop coordinate.
+     // Wait for the real world-space arrival, not a matching route number.
+     if(dogN&&map.metres(dogN,porchPaws)<.36)togetherAt=Math.min(clock,togetherAt);
+     else togetherAt=Infinity;
+     if(age<165&&clock-togetherAt<8.5)return;
+     bellSession=false;togetherAt=Infinity;
+     if(bellSeat){phase('bell-release',0,-.61,.81);return;}
+     phase('listen',0);
+   }
+   if(!bellSession&&bellSeat){
+     if(f.phase==='greet'&&age<limit)return;
+     if(q>-.4501){
+       if(f.phase!=='bell-release'){viewer=null;phase('bell-release',0,-.61,.81);}
+       return;
+     }
+     bellSeat=false;
+     phase('home',0,-.61,.55);
+   }
    if(f.phase==='greet'&&age<limit)return;
    if(f.phase==='greet')viewer=null;
    if(alpine){
@@ -562,7 +621,10 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
    }
    // Do not replay an old invitation after suspend or an overnight clock change.
    if((gap>90||gap< -30)&&clock>0){
-     viewer=focus=null;endGame();if(trip)walkHome();else phase(night?'nap':'listen',range(1.5,5));next=clock+range(5,22);
+     viewer=focus=null;endGame();
+     if(bellSession){togetherAt=Infinity;if(!calledHome)phase('bell-wait');}
+     else if(trip)walkHome();else phase(night?'nap':'listen',range(1.5,5));
+     next=clock+range(5,22);
    }
    clock+=dt;age+=dt;asleep=sleeping;playLeft-=dt;quiet-=dt;
    if(!(dogN?.lengthSq()>.9))dogN=null;
@@ -572,12 +634,23 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
    decide(sleeping,busy,night,passing,meeting,cueN,along,alert,dogN,awayCue,dogPath,shore,traveler);
    // Turn before moving; never correct an overlap by teleporting either dog.
    const aligned=pose(dt,dogN,cueN),left=dest-q,dir=Math.sign(left);
-   let travel=Math.min(Math.abs(left),dt*pace*aligned*(1-Math.max(sit,nap)));
+   const budget=dt*pace*aligned*(1-Math.max(sit,nap));
+   let travel=Math.min(Math.abs(left),budget);
+   if(bellSeat&&travel>0){
+     // The curved parking spur can be steeper than its road parameter.
+     // Cap real stride distance before collision checks, including at 20 Hz.
+     for(let k=0;k<3;k++){
+       place(q+dir*travel,trial);
+       const arc=map.metres(f.n,trial);
+       if(arc<=budget*1.005)break;
+       travel*=budget/arc;
+     }
+   }
    if(travel>0&&dogN){
      place(q+dir*travel,trial);
      if(map.metres(dogN,trial)<GAP&&map.metres(dogN,trial)<f.distance){
        travel=Math.min(travel,Math.max(0,f.distance-GAP)*.96);
-       if(travel<.0001&&!trip&&!hike&&f.phase!=='yield')dest=q;
+       if(travel<.0001&&!trip&&!hike&&f.phase!=='yield'&&f.phase!=='bell-run'&&f.phase!=='bell-yield')dest=q;
      }
    }
    if(hike&&people&&travel>0){
@@ -588,13 +661,15 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
        if(map.metres(point,trial)<.525&&point.dot(trial)>point.dot(f.n)){travel=0;break;}
      }
    }
+   let moved=travel;
    if(travel>0){
+     if(bellSeat){place(q+dir*travel,trial);moved=map.metres(f.n,trial);}
      q+=dir*travel;
      place(q,f.n,true);
      f.actor.position.copy(f.n).multiplyScalar(RADIUS+map.height(f.n)+(hike?map.deckAt(f.s):0)-.001);
-     gait+=travel*2*Math.PI/.54;
+     gait+=moved*2*Math.PI/.54;
    }
-   if(dt)v+=(1-Math.exp(-15*dt))*(travel/dt-v);
+   if(dt)v+=(1-Math.exp(-15*dt))*(moved/dt-v);
    f.distance=dogN?map.metres(dogN,f.n):Infinity;
    f.nearby=f.distance<=1.92;
    f.away=!!trip||!!hike;
@@ -607,7 +682,7 @@ export function createSnowFriend({map,root,store=null,random=Math.random,modelFa
  function state(){
    return {visible:f.visible,leaving:false,phase:f.phase,s:f.s,lane:f.lane,invite:f.invite,nearby:f.nearby,
      distance:Number.isFinite(f.distance)?f.distance:null,playing:f.playing,
-     away:f.away,outing:hike?'forest':trip?.goal??null,excursions,drinks,shared,visits:f.visible?1:0,plays,seen,bow,peeks,next,nap,sit,lift,wag,look,targetS:f.targetS};
+     away:f.away,callingHome:calledHome,outing:hike?'forest':trip?.goal??null,excursions,drinks,shared,visits:f.visible?1:0,plays,seen,bow,peeks,next,nap,sit,lift,wag,look,targetS:f.targetS};
  }
- return {reset,tick,accept,state,greet,bearBark};
+ return {reset,tick,accept,state,greet,bearBark,requestHome};
 }

@@ -1,11 +1,10 @@
 import {Group,Vector3 as V,Matrix4,Quaternion,Sphere} from 'three';
+import {redSquirrel} from './forest-coats.js';
 import {Facets} from './winter-mesh.js';
 import {roadside} from './alpine-town-life.js';
 
 const Y=new V(0,1,0),X=new V(1,0,0),PI=Math.PI;
 const sat=t=>Math.max(0,Math.min(1,t)),ease=t=>sat(t)**2*(3-2*sat(t));
-const ember=0xc35525,chestnut=0x82371d,bib=0xffdfaa,eye=0x241d26;
-
 function larch(parent,material){
   const f=new Facets();
   f.barrel(0x70442d,0,.45,0,.141,.99,.141,.68,8);
@@ -20,34 +19,6 @@ function larch(parent,material){
   f.barrel(0x487365,.02,1.245,0,.50,.59,.47,.02,7);
   f.barrel(0xe6eff3,.02,1.363,0,.361,.39,.332,.02,7);
   f.mesh(parent,'Squirrel larch',material);
-}
-
-function redSquirrel(parent,mat){
-  const body=new Facets(),tail=new Facets(),model=new Group();
-  parent.add(model);
-  // +Y points up the bark, +Z away. Four paws touch the trunk even
-  // head first; the outer brush is a separate articulated silhouette.
-  body.ball(ember,0,0,.029,.106,.157,.096);
-  body.ball(bib,0,.019,.002,.071,.117,.047);
-  for(const s of [-1,1]){
-    body.chip(chestnut,s*.036,-.045,.019,.061,.071,.067);
-    body.chip(chestnut,s*.042,-.041,-.009,.031,.058,.038);
-    body.chip(ember,s*.034,.045,-.003,.025,.061,.038);
-    body.chip(eye,s*.03,.06,-.019,.017,.022,.025);
-    body.chip(ember,s*.029,.125,.022,.026,.052,.026,[.08,0,-.2*s]);
-    body.chip(eye,s*.038,.094,-.013,.016,.018,.015);
-  }
-  body.ball(0xe07434,0,.085,.009,.094,.084,.087);
-  body.ball(bib,.024,.091,-.022,.061,.042,.042);
-  body.chip(eye,.043,.097,-.036,.021,.018,.012);
-  tail.ball(chestnut,0,-.021,.038,.065,.056,.106,[.32,0,0]);
-  tail.ball(ember,0,.026,.092,.084,.154,.081,[.34,0,0]);
-  tail.ball(0xdb7330,0,.10,.102,.075,.108,.076,[-.31,0,0]);
-  tail.chip(0xffc977,0,.142,.084,.046,.045,.047);
-  body.mesh(model,'Russet squirrel',mat);
-  const brush=tail.mesh(model,'Curled brush',mat);
-  brush.position.set(0,-.044,.049);
-  return {model,brush};
 }
 
 export function woodland(group,atlas,landscape,material){

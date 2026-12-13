@@ -5,9 +5,9 @@ Two independently buildable Android live wallpapers. Art, application IDs, versi
 | App | Source and build instructions | Existing app |
 | --- | --- | --- |
 | Woodland (2.5D) | [apps/wallpaper-2.5d](apps/wallpaper-2.5d/README.md) | `com.wunderforge.yolkywallpaper`, v0.2 |
-| Snow planet (3D) | [apps/wallpaper-3d](apps/wallpaper-3d/README.md) | `org.wunderforge.yolky.snowpreview`, V27 Android preview |
+| Snow planet (3D) | [apps/wallpaper-3d](apps/wallpaper-3d/README.md) | `org.wunderforge.yolky.snowpreview`, V33 Android preview |
 
-Read the [second repository release notes](docs/releases/v2.0.0.md).
+Read the [V33 3D source update](docs/releases/v33-source.md) or the [original v2.0.0 release notes](docs/releases/v2.0.0.md).
 
 Build from each app's directory. This repository does not publish either app automatically. There is no shared runtime.
 

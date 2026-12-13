@@ -17,6 +17,7 @@ import { loadTravellerHorse } from '../player/traveller-horse.js';
 import {makeSphereMap,RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 import {createAlpineView,ALPINE_DEFAULT_ZOOM} from './alpine-lens.js';
 import {alpineSeason} from './alpine-season.js';
+import {labSeasons,seasonLabProfile,seasonLabWeather,melbourneSeason,calendarProfile,seasonalWeather} from './season-lab.js';
 import { paintPlanet,plantPlanet } from './paper-scene.js';
 import {snowReactions} from './snow-reactions.js';
 import { winterRabbit } from './snow-life.js';
@@ -40,6 +41,14 @@ const basis=new T.Matrix4(), q=new T.Quaternion(), dq=new T.Quaternion();
 
 export async function openApprovedPlanet({quality,proof,chartOverride,alpine=false}){
  const base=import.meta.env.BASE_URL;
+ const entryParams=new URLSearchParams(location.search);
+ const seasonPreview=entryParams.get('preview')==='1'||!!proof;
+ const calendar=alpine&&entryParams.get('climate')==='melbourne';
+ // Availability of seasonal assets is separate from permission to change
+ // a preview date. The installed wallpaper keeps its real household store.
+ const seasonalArt=calendar||seasonPreview;
+ const entrySeason=entryParams.get('review')?.startsWith('season-')?entryParams.get('review').slice(7):entryParams.get('seasonLab')==='1'?'summer':null;
+ let seasonLab=null;
  const chart=chartOverride??await import(/* @vite-ignore */ new URL(base+'map-review/map.mjs',document.baseURI).href);
  const approved=chart.audit();
  if(!approved.ok)throw Error('Approved map no longer passes its connection checks');
@@ -63,8 +72,8 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  if(alpine){
    const villageSites=villageModule.villageSites(map);
    const stops=travellerModule.travellerReserve(map);
-   scenery=sceneryModule.createAlpineTerrain(scene,map,{bake,sites:villageSites,exclude:(n,r)=>map.metres(n,map.nodes.home.n)<2.65+r||stops(n,r)});
-   village=villageModule.createAlpineVillage(scene,map);
+   scenery=sceneryModule.createAlpineTerrain(scene,map,{bake,lab:seasonalArt,sites:villageSites,exclude:(n,r)=>map.metres(n,map.nodes.home.n)<2.65+r||stops(n,r)});
+   village=villageModule.createAlpineVillage(scene,map,{seasonPreview:seasonalArt});
    // Legacy helpers use "globe" as the identity of a surface hit. The new
    // renderer additionally supplies the exact meshes of each visible sector.
    globe=scenery.groundMeshes[0];
@@ -80,15 +89,17 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    skin.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.047,.064,.098);\n#include <opaque_fragment>');};
    globe=new T.Mesh(geo,skin);globe.receiveShadow=true;scene.add(globe);
  }
- const landscape=plantPlanet(scene,map,{alpine});
+ const landscape=plantPlanet(scene,map,{alpine,seasonPreview:seasonalArt});
  if(scenery){
    const prior=landscape.obstacleClearance;
    landscape.obstacleClearance=n=>Math.min(prior(n),scenery.obstacleClearance?.(n)??Infinity,village.clearance(n));
  }
  const fauna=alpine?faunaModule.createAlpineFauna(scene,map,landscape,scenery):null;
  const bears=alpine?bearModule.createAlpineBears(scene,map,landscape):null;
+
+ const householdStorage=!entryParams.has('preview')&&(entryParams.get('native')!=='1'||entryParams.get('keepOrbit')==='1');
  let travellerStore=null,travellerClock=null;
- if(alpine&&!proof&&!new URLSearchParams(location.search).has('preview'))try{travellerStore=globalThis.localStorage;}catch{}
+ if(alpine&&!proof&&householdStorage)try{travellerStore=globalThis.localStorage;}catch{}
  const planner=createDetourPlanner(map,spot=>Math.min(landscape.obstacleClearance(spot),ambience.wildlife?.clearance?.(spot)??Infinity));
  const hemi=new T.HemisphereLight('#f0f5ff','#d4e2e8',1.29);scene.add(hemi);
  const key=new T.DirectionalLight('#fff1db',2.13);key.position.set(-7,12,11);key.castShadow=true;
@@ -159,10 +170,11 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  let wasSleeping=false;
  const rabbit=winterRabbit();scene.add(rabbit.root);
  const wolf=wolves.createWolfVisit(scene,map,alpine?landscape:undefined),snowProbe=makeSnowProbe(scene,map);
+ const owl=createNightOwl(scene,map,alpine?landscape:undefined);
  const reactions=snowReactions({scene,canvas,globe,map,landscape,ambience,rabbit,wolf,
-   groundMeshes:scenery?.groundMeshes,waterMeshes:scenery?.waterMeshes,village,
-   onDoor:()=>day.knockDoor()});
- let lastSnowProbe=-Infinity,inspection=null,invitation=null;
+   groundMeshes:scenery?.groundMeshes,waterMeshes:scenery?.waterMeshes,village,scenery,bears,fauna,traveller,owl,
+   onDoor:()=>day.knockDoor(),onBell:queueBellRecall});
+ let lastSnowProbe=-Infinity,inspection=null,invitation=null,bellPending=false;
  let speedAtGreeting=0,action='home',lastBridge=0,rests=0;
  const cameraDot=new T.Vector3(), hit=new T.Vector3(), dogP=new T.Vector3(), screen=new T.Vector3(), ptr=new T.Vector2();
  const mouseRay=new T.Raycaster();
@@ -179,13 +191,12 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  const distance=yolky.pounceDistance(yolky.pounceDuration);
  const entryReview=new URLSearchParams(location.search).get('review')||'';
  const weatherKeys=new Set(['clear','light','heavy','flurry','auto']);
- const review=entryReview.startsWith('weather-')?'':entryReview;
+ const review=/^(weather|season)-/.test(entryReview)?'':entryReview;
  let weatherMode=entryReview.startsWith('weather-')&&weatherKeys.has(entryReview.slice(8))?entryReview.slice(8):'auto';
  let weatherSample=-Infinity;const weather={};
-  const owl=createNightOwl(scene,map,alpine?landscape:undefined);
   let nightShow=false,owlShow=false,wolfShow=false,wolfFrame=null,bearFrame=null,skyDemo=null,skyBadge=null;
   const day=createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanner,pounceDistance:distance,review,proof,village,friendModelFactory,
-    wallpaper:quality==='snowWall'&&!new URLSearchParams(location.search).has('preview')});
+    wallpaper:quality==='snowWall'&&householdStorage,seasonPreview,trees:scenery?.trees});
   const trialDog=new T.Vector3(),faunaSun=new T.Vector3();
   // Chord test on unit normals; conservative for any pair of body headings.
   // Never prevent a step that increases existing clearance.
@@ -205,7 +216,8 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
     if(!f?.visible||!f.n)return false;
     const at=path===map.loop?map.wrappedDelta(s,0):Infinity;
     const lip=alpine?-2.43:-2.35,inner=alpine?-2.22:-2.23;
-    if(!inspection&&!f.away&&dir>0&&at>=lip&&at<=inner&&f.lane>-.82&&(alpine||f.s<-1.09)&&f.n.distanceToSquared(n)<.09)return true;
+    const porchClear=alpine&&f.phase==='bell-wait'&&f.lane>.78;
+    if(!inspection&&!f.away&&!porchClear&&dir>0&&at>=lip&&at<=inner&&f.lane>-.82&&(alpine||f.s<-1.09)&&f.n.distanceToSquared(n)<.09)return true;
     const after=f.n.distanceToSquared(next);
     return after<dogGap2&&after<n.distanceToSquared(f.n)-1e-9;
   }
@@ -348,13 +360,15 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
       return;
     }
     watchRabbit(dt);
-    if(rabbitT>=2.10){autoRabbit=false;rabbitPhase='none';if(!beginPounce('rabbit'))day.finishSignal();}
+    if(rabbitT>=2.10){autoRabbit=false;rabbitPhase='none';if(bellPending||!beginPounce('rabbit'))day.finishSignal();}
     return;
   }
   if(!paused&&!greet&&!yolky.greeting){
-    if(pendingGreeting&&day.interruptible){
+    if(bellPending&&!detour&&day.interruptible&&day.callYolkyHome(path,n)){
+      bellPending=false;pendingPick=null;pendingGreeting=false;routeQueue.length=0;
+    }else if(!bellPending&&pendingGreeting&&day.interruptible){
       pendingGreeting=false;askGreeting();
-    }else if(pendingPick&&!detour&&day.interruptible&&!day.sleeping){
+    }else if(!bellPending&&pendingPick&&!detour&&day.interruptible&&!day.sleeping){
       const pick=pendingPick;pendingPick=null;navigate(pick.n,pick.curious);
     }
   }
@@ -425,12 +439,18 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
   if(!active&&!greet&&day.sleeping)mood=day.cmd.mood;
   yolky.update(dt,mood);
  }
+ const getTravellerSecond=()=>travellerClock?travellerClock.at+(clock-travellerClock.clock):undefined;
+ const seasonSecond=()=>seasonLab?seasonLab.second+clock-seasonLab.start:undefined;
+ function syncFauna(dt){
+  fauna?.update(dt,{seconds:day.wallSeconds,weather,dark:day.dark,season:season.lab?season:null,sun:faunaSun.copy(key.position).normalize(),camera,dogN:n,
+    friendN:day.friendFrame?.n,people:village?.people,owner:landscape.home.owner,pack:wolfFrame?.pack});
+ }
  function drive(dt){
   if(traveller){
     const wall=day.wallSeconds;
-    const seconds=travellerClock?travellerClock.at+(clock-travellerClock.clock):(day.rhythm.second??Math.floor(wall))+(wall%1);
+    const seconds=getTravellerSecond()??(seasonLab?wall:(day.rhythm.second??Math.floor(wall))+(wall%1));
     const comp=day.friendFrame,bridge=path===map.loop&&Math.abs(map.wrappedDelta(s,map.bridge))<map.span+.14;
-    traveller.update(dt,{seconds,weather,camera,dogN:n,friendN:comp?.n,people:village?.people,
+    traveller.update(dt,{seconds,weather,camera,noCampFire:!travellerClock&&season.lab&&season.name==='summer',dogN:n,friendN:comp?.n,people:village?.people,
       owner:landscape.home.owner,bridgeOccupied:bridge||!!comp?.visible&&map.metres(comp.n,map.nodes.bridge.n)<map.span+.12});
     day.observeTraveler?.(traveller.frame??null);
   }
@@ -451,8 +471,7 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
   }
   owl.update(day.wallSeconds,dt,{dark:nightShow?1:day.dark,preview:owlShow});
   wolfFrame=wolf.update(day.wallSeconds,dt,{dark:nightShow?1:day.dark,preview:wolfShow,sunDirection:key.position});
-  fauna?.update(dt,{seconds:day.wallSeconds,weather,dark:day.dark,sun:faunaSun.copy(key.position).normalize(),camera,dogN:n,
-    friendN:day.friendFrame?.n,people:village?.people,owner:landscape.home.owner,pack:wolfFrame?.pack});
+  syncFauna(dt);
   bearFrame=bears?.update(dt,{seconds:day.wallSeconds,weather,dark:day.dark,camera,dogN:n,
     friendN:day.friendFrame?.visible?day.friendFrame.n:null});
   if(bearFrame?.barking&&!greet&&!paused&&!inspection){
@@ -471,8 +490,9 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
   state.time=clock;state.frame++;
   if(path===map.loop&&Math.abs(map.wrappedDelta(s,map.bridge))<map.span*.77)lastBridge++;
  }
+ const travellerScenes={'traveller-home':'home','traveller-camp':'camp','traveller-camp-setup':'camp-setup','traveller-camp-tend':'camp-tend','traveller-camp-pack':'camp-pack'};
  function prime(kind){
-   reactions.endHare();tracks.reset();snowProbe.reset();lastSnowProbe=-Infinity;zoom.value=alpine?ALPINE_DEFAULT_ZOOM:1;
+   reactions.endHare();reactions.resetFires();tracks.reset();snowProbe.reset();lastSnowProbe=-Infinity;zoom.value=alpine?ALPINE_DEFAULT_ZOOM:1;
    traveller?.reset();travellerClock=null;
    bears?.clearReview?.();bearFrame=null;
    if(kind==='shore-visit')bears?.review();
@@ -482,7 +502,7 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    wolfShow=['wolf','pack-den','wolf-hare','wolf-deer'].includes(kind)?kind:false;nightShow=owlShow||!!wolfShow;
    if(owlShow)owl.resetPreview?.();if(wolfShow)wolf.resetPreview?.();
    if(activePounce){activePounce=null;yolky.stopPounce();}
-   inspection=invitation=null;
+   inspection=invitation=null;bellPending=false;
    pendingGreeting=autoRabbit=greet=started=paused=false;
    routeQueue.length=0;detour=pendingPick=null;detourHold=speed=strideSpeed=0;
    rabbit.root.visible=false;rabbitPhase='none';path=map.loop;dir=1;
@@ -517,9 +537,14 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
      const [lon,lat]=bears.review();zoom.value=.73;
      q.setFromRotationMatrix(new T.Matrix4().lookAt(map.toN([lon,lat+4]),origin,UP));
    }
-   if(traveller&&(kind==='traveller-home'||kind==='traveller-camp'||proof&&kind==='traveller-road')){
-     const demo=kind==='traveller-home'?'home':kind==='traveller-camp'?'camp':'road';
+   const demo=Object.hasOwn(travellerScenes,kind)?travellerScenes[kind]:proof&&kind==='traveller-road'?'road':null;
+   if(alpine&&kind==='chores'){
+     const block=landscape.home.at(1.04,-.66,new T.Vector3());
+     zoom.value=.84;q.setFromRotationMatrix(new T.Matrix4().lookAt(block,origin,UP));
+   }
+   if(traveller&&demo){
      travellerClock={at:traveller.proofSeconds(demo,Date.now()/1000),clock};
+     updateWeather();
      traveller.update(0,{seconds:travellerClock.at,weather,camera,dogN:n,friendN:day.friendFrame?.n});
      const look=traveller.look?.()??traveller.location;
      const coordinates=Array.isArray(look)?look:demo==='home'?map.chart.ll(map.nodes.home.n.toArray()):[105,-6];
@@ -594,9 +619,11 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  }
  const mobileDraw=quality==='snowWall'&&!alpine?snowVisibility({renderer,scene,camera,key,globe,landscape,actor,companion:()=>day.friendFrame?.actor,radius:RADIUS}):null;
  const daySky=new T.Color(direct?'#101923':'#090b12'),nightSky=new T.Color('#0c1426');
- let lightBlend=-1,lightCloud=-1,lightClear=-1;
+ const seasonDaySky={spring:new T.Color('#6396b5'),summer:new T.Color('#4d91c1'),autumn:new T.Color('#577fa2'),winter:new T.Color('#547fa5')};
+ let lightBlend=-1,lightCloud=-1,lightClear=-1,lightSeason='';
  const ambientContext={actorN:n,friend:null,pack:null,quarry:null,people:village?.people,goal:'home',snowBudget:1,rhythm:null,weather};
- const nightRhythm={dark:1};
+ const nightRhythm={dark:1},skyBackdrop=new T.Color();
+ ambientContext.backdrop=skyBackdrop;
  const demoRhythm={},localSky={},skyFace=new T.Vector3(),coverSample={},season={};
  let groundCover=0,coverMinute=-Infinity;
  let badgeMinute=-Infinity;
@@ -615,11 +642,42 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  function updateSkyBadge(second){
    const minute=Math.floor(second/60);if(minute===badgeMinute)return;badgeMinute=minute;
    const lang=navigator.language||document.documentElement.lang||'en';
-   skyBadge.textContent=(lang.startsWith('zh')?'墨尔本':'Melbourne')+' · '+skyMomentLabel(second,lang);
+   const finder=skyDemo?.kind==='sky-tonight'?(lang.startsWith('zh')?'南十字星 · ':'Southern Cross · '):'';
+   skyBadge.textContent=finder+(lang.startsWith('zh')?'墨尔本':'Melbourne')+' · '+skyMomentLabel(second,lang);
+ }
+ let calendarMinute=-Infinity;
+ function applySeason(profile){
+   for(const k in season)delete season[k];
+   if(profile)Object.assign(season,profile);
+   day.setSeason?.(profile);landscape.home.setSeasonLook?.(profile);village?.setSeasonLook?.(profile);
+   landscape.setSeasonLook?.(profile);reactions.setSeason?.(profile);
+   snowProbe.setSeason(profile);tracks.setSeason(profile);
+   weatherSample=coverMinute=-Infinity;reactions.resetFires();
+   if(landscape.home.fireLevel!==day.fireLevel){landscape.home.fireLevel=day.fireLevel;landscape.home.updateFire(clock,day.fireLevel);}
+ }
+ function syncCalendar(){
+   if(!calendar||seasonLab)return;
+   const ms=Date.now(),minute=Math.floor(ms/60000);
+   if(minute===calendarMinute)return;
+   calendarMinute=minute;
+   const name=melbourneSeason(ms);
+   if(season.calendar&&season.name===name)return;
+   applySeason(calendarProfile(name));
+   syncFauna(0);
  }
  function updateWeather(){
-   const second=Math.floor(day.wallSeconds);
+   syncCalendar();
+   const second=Math.floor(getTravellerSecond()??(proof&&Number.isFinite(day.rhythm.second)?day.rhythm.second:day.wallSeconds));
    if(weatherSample===second)return;weatherSample=second;
+   if(season.lab){
+     if(skyDemo)winterWeatherPreset('clear',weather);
+     else if(weatherMode==='auto'&&season.calendar)seasonalWeather(season.name,second,weather);
+     else if(weatherMode==='auto')seasonLabWeather(seasonLab.name,weather);
+     else if(season.name==='winter')winterWeatherPreset(weatherMode,weather);
+     else {winterWeatherPreset(weatherMode,weather);weather.snow=0;weather.state=weatherMode==='clear'?'clear':'cloudy';weather.veil=Math.min(.36,weather.veil);}
+     groundCover=season.cover;return;
+   }
+   if(season.lab){for(const k in season)delete season[k];}
    if(skyDemo)winterWeatherPreset('clear',weather);
    else if(weatherMode==='auto')winterWeather(second,weather);else winterWeatherPreset(weatherMode,weather);
    if(alpine){
@@ -636,6 +694,18 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
      coverMinute=minute;
    }
  }
+ function setSeason(name){
+   if(!seasonPreview||!alpine||(name!==null&&!labSeasons.includes(name)))return false;
+   if((seasonLab?.name??null)===name&&!travellerClock&&!skyDemo&&!nightShow&&weatherMode==='auto'){syncCalendar();return true;}
+   travellerClock=null;
+   skyDemo=null;syncSkyPreview();nightShow=false;owlShow=false;wolfShow=false;
+   weatherMode='auto';calendarMinute=-Infinity;
+   seasonLab=name===null?null:seasonLabProfile(name);
+   if(seasonLab)seasonLab.start=clock;
+   if(seasonLab||!calendar)applySeason(seasonLab);
+   updateWeather();syncFauna(0);
+   return true;
+ }
  function setWeather(mode){
    if(!weatherKeys.has(mode))return false;
    weatherMode=mode;weatherSample=coverMinute=-Infinity;updateWeather();return true;
@@ -644,28 +714,30 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
   perf.begin();updateCamera();updateWeather();wolf.cull?.(camera);bears?.cull?.(camera);traveller?.cull?.(camera);
   if(scenery)scenery.update(camera,groundCover,season);
   const cloud=weather.cloud??0,clear=weather.clear??0;
-  const skySecond=skyDemo?.live?Math.floor(Date.now()/1000):skyDemo?.second??(travellerClock?travellerClock.at+clock-travellerClock.clock:undefined);
+  const skySecond=nightShow?undefined:skyDemo?.live?Math.floor(Date.now()/1000):skyDemo?.second??getTravellerSecond()??seasonSecond();
   if(skyDemo?.live)updateSkyBadge(skySecond);
   let skyRhythm=skySecond!==undefined?worldRhythm(skySecond,demoRhythm):nightShow?nightRhythm:day.rhythm;
   const celestial=ambience.syncSky?.(skyRhythm);
   // The clock stays Melbourne's. The far side is nevertheless in the
   // planet's shadow, so looking around the globe reveals its local night.
   // Explicit astronomy demos retain the real Melbourne horizon instead.
-  if(alpine&&!skyDemo&&!travellerClock&&!nightShow&&celestial){
+  if(alpine&&!skyDemo&&!nightShow&&celestial){
     skyFace.set(0,0,1).applyQuaternion(q);
     localSky.second=skyRhythm.second;
     localSky.dark=darkness(skyFace.dot(celestial.direction));
     skyRhythm=localSky;
   }
   const visibleDark=skyRhythm.dark??0;
-  if(visibleDark!==lightBlend||cloud!==lightCloud||clear!==lightClear){
-    lightBlend=visibleDark;lightCloud=cloud;lightClear=clear;scene.background.copy(daySky).lerp(nightSky,lightBlend);
+  const activeSeason=season.lab?season.name:'';
+  if(visibleDark!==lightBlend||cloud!==lightCloud||clear!==lightClear||lightSeason!==activeSeason){
+    lightBlend=visibleDark;lightCloud=cloud;lightClear=clear;lightSeason=activeSeason;
+    skyBackdrop.copy(seasonDaySky[activeSeason]??daySky).lerp(nightSky,lightBlend);
     const dayGain=1+.085*clear-.237*cloud,nightGain=1-.105*cloud;
     key.intensity=2.13*(1-.58*lightBlend)*T.MathUtils.lerp(dayGain,nightGain,lightBlend);
     hemi.intensity=1.29*(1-.24*lightBlend)*(1+.058*cloud);fill.intensity=.94*(1-.13*lightBlend);
   }
   centreNormal.copy(camera.position).normalize().multiplyScalar(RADIUS);
-  ambientContext.goal=day.goal;ambientContext.snowBudget=perf.snowBudget;ambientContext.rhythm=skyRhythm;
+  ambientContext.goal=day.goal;ambientContext.snowBudget=perf.snowBudget;ambientContext.rhythm=skyRhythm;ambientContext.showCrux=skyDemo?.kind==='sky-tonight';
   shadows?.(day.sleeping,!!activePounce,day.friendFrame);
   ambientContext.friend=day.friendFrame;ambientContext.pack=wolfFrame?.pack;ambientContext.quarry=wolfFrame?.quarry;
   air=ambience.update(clock,proof,ambientContext);
@@ -684,14 +756,14 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    return Math.abs(companionScreen.x)<1.04&&Math.abs(companionScreen.y)<1.04&&Math.abs(companionScreen.z)<1
      &&(!oc||oc.distanceTo(camera.position)>companionPoint.distanceTo(camera.position)-.02);
   }
-  function overDog(x,y){
+ function dogCandidates(x,y){
   const r=sample(x,y);
    const lens=r.height/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)));
    const close=(p,q,radius)=>Math.hypot((ptr.x-q.x)*r.width*.5,(ptr.y-q.y)*r.height*.5)<Math.max(13,radius*lens/p.distanceTo(camera.position));
-   if(dogScreen()&&close(dogP,screen,height*.81))return actor;
-   if(companionInView()&&close(companionPoint,companionScreen,.34))return day.friendFrame.actor;
-   return null;
+   return [dogScreen()&&close(dogP,screen,height*.81)?actor:null,
+     companionInView()&&close(companionPoint,companionScreen,.34)?day.friendFrame.actor:null];
  }
+ function overDog(x,y){const [yk,friend]=dogCandidates(x,y);return yk??friend;}
  // The forgiving hit circle is useful at globe scale. Nearby, its empty
  // corners are actual tappable snow. Resolve the skinned silhouette on release
  // only, never on every hover/drag.
@@ -704,9 +776,9 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
      if(o.isSkinnedMesh){o.skeleton.update();o.computeBoundingSphere();if(o.boundingBox)o.computeBoundingBox();}
      parts.push(o);
    });
-   return mouseRay.intersectObjects(parts,false).length>0;
+   return mouseRay.intersectObjects(parts,false)[0]?.distance??Infinity;
  }
- function askGreeting(){
+ function askGreeting(alsoFriend=false){
   if(inspection){pendingGreeting=true;return;}
   if(greet||day.porch)return;
   if(activePounce||!day.interruptible){pendingGreeting=true;return;}
@@ -714,7 +786,12 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
   if(autoRabbit){reactions.endHare();autoRabbit=false;rabbitPhase='none';rabbit.root.visible=false;day.finishSignal();}
   greet=true;started=false;elapsed=0;speedAtGreeting=speed;speed=strideSpeed=0;action='greet';
   yolky.cueGreeting();
-  day.greetFriend(camera.position);
+  if(alsoFriend||!alpine)day.greetFriend(camera.position);
+ }
+ function queueBellRecall(){
+   if(!day.callFriendHome())return false;
+   invitation=null;pendingPick=null;pendingGreeting=false;paused=false;
+   bellPending=true;return true;
  }
  function navigate(n,curious=false){
   if(day.porch||inspection||invitation)return;
@@ -753,6 +830,10 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    if(clock-lastSnowProbe<1.65)return true;
    lastSnowProbe=clock;snowProbe.trigger(nSpot,clock);day.snowCue(nSpot);navigate(nSpot,true);return true;
  }
+ // Set the calendar before priming the household, restoring the view, or
+ // drawing the first frame. No async fetch, reload, or winter placeholder.
+ if(seasonPreview&&labSeasons.includes(entrySeason))setSeason(entrySeason);
+ else syncCalendar();
  const orbitMemory=keepSnowOrbit(q,new URLSearchParams(location.search),alpine?{
    zoom,key:'yolky.snow.applied.orbit.alpine.v1',minZoom:0,maxZoom:1,legacyScale:z=>ALPINE_DEFAULT_ZOOM+(z-1)*.29
  }:{zoom});
@@ -788,18 +869,29 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    if(twist.release(e)){orbitMemory.save();if(!twist.active&&!pointer)canvas.style.cursor='grab';return;}
    if(pointer?.id!==e.pointerId)return;
    const moved=pointer.drag||Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>7;
-   pointer=null;const dog=overDog(e.clientX,e.clientY);canvas.style.cursor=dog?'pointer':'grab';
+   pointer=null;const [yk,friend]=dogCandidates(e.clientX,e.clientY);let dog=yk??friend;canvas.style.cursor=dog?'pointer':'grab';
    if(moved){orbitMemory.save();return;}
 
-   if(dog&&(!alpine||zoom.value<.29||dogSurface(dog))){
+   const greetDog=()=>{
      if(dog!==actor&&reactions.blockedByCabin(ptr,camera,companionPoint))reactions.tap(ptr,camera,clock);
-     else if(!reactions.fireOverlap(ptr,camera,clock,dog))askGreeting();return;
+     else if(!reactions.fireOverlap(ptr,camera,clock,dog)){
+       if(dog===actor||!alpine)askGreeting();else day.greetFriend(camera.position);
+     }
+   };
+   if(dog&&!alpine){greetDog();return;}
+   if(dog){
+     const ykHit=yk?dogSurface(yk):Infinity,friendHit=friend?dogSurface(friend):Infinity;
+     const front=Math.min(ykHit,friendHit);
+     if(Number.isFinite(front)){
+       dog=ykHit<=friendHit?yk:friend;
+       if(!reactions.tap(ptr,camera,clock,front)&&!reactions.blocked)greetDog();
+       return;
+     }
    }
    sample(e.clientX,e.clientY);mouseRay.setFromCamera(ptr,camera);
    if(reactions.tap(ptr,camera,clock))return;
+   if(dog&&zoom.value<.29){greetDog();return;}
    if(reactions.ground){
-     if(bears?.tap(hit.copy(reactions.ground).normalize()))return;
-     if(fauna?.tap(hit.copy(reactions.ground).normalize()))return;
      if(!pokeSnow(reactions.ground))navigate(hit.copy(reactions.ground).normalize());
    }
  });
@@ -811,19 +903,22 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  window.addEventListener('pagehide',endInput);
  // Android may overlap the outgoing and incoming applied WebViews.
  orbitMemory.observe(()=>{if(!document.hidden&&!pointer&&!twist.active&&orbitMemory.restore())updateCamera();});
- document.addEventListener('visibilitychange',()=>{if(document.hidden)endInput();else if(orbitMemory.restore())updateCamera();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){endInput();reactions.resetFires();}else if(orbitMemory.restore())updateCamera();});
  window.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();paused=!paused;action=paused?'paused':'roam';}});
  window.addEventListener('resize',resize);
- resize();prime(review);orbitMemory.restore();render();
+ resize();prime(review);if(alpine)orbitMemory.bindHome?.(endInput,render,landscape.home.lodgeN);orbitMemory.restore();render();
  // The app now uses the wallpaper renderer, not a different HDR pipeline.
  // Preview controls reset the live scene; avoid reloading the GLB and
  // recompiling every shader on every menu selection.
  if(new URLSearchParams(location.search).has('preview')){
    window.__yolkyMoment=kind=>{
      endInput();
-     if(kind.startsWith('weather-')&&setWeather(kind.slice(8))){render();return;}
-     if(!kind)setWeather('auto');prime(kind);render();
+     if(kind.startsWith('season-')){const name=kind.slice(7),ok=setSeason(name==='live'?null:name);if(ok)render();return ok;}
+     if(kind.startsWith('weather-')&&weatherKeys.has(kind.slice(8))){if(skyDemo)prime('');setWeather(kind.slice(8));render();return;}
+     if(!kind){setSeason(null);setWeather('auto');}prime(kind);render();
    };
+   const queued=window.__yolkyPendingSeason;delete window.__yolkyPendingSeason;
+   if(typeof queued==='string'&&queued.startsWith('season-'))window.__yolkyMoment(queued);
  }
  const nativeBoot=!!window.__snowBootReady, bootGl=nativeBoot?renderer.getContext():null;
  const bootPixel=nativeBoot?new Uint8Array(4):null, bootCheckFrom=performance.now();
@@ -896,6 +991,8 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    weather(mode){if(!setWeather(mode))throw Error('Invalid weather preset');render();return {...weather};},
    zoom(value){if(!Number.isFinite(value))throw Error('Invalid zoom');zoom.value=T.MathUtils.clamp(value,alpine?0:.76,alpine?1:1.40);render();return zoom.value;},
    activeRoute(){return map.routes?Object.keys(map.routes).find(k=>map.routes[k]===path):(path===map.loop?'loop':'lakeBand');},
+   season(name){if(arguments.length&&!setSeason(name))return false;render();return seasonLab?{name:seasonLab.name,ice:season.waterIce,cover:groundCover,fire:landscape.home.campfire.level,snow:weather.snow}:null;},
+   seasonFauna(){return fauna?.seasonalState?.(camera)??[];},
    bearState(){return bears?.state()??null;},
    bearReview(){return bears?.review()??null;},
    travellerState(){return traveller?.state()??null;},
@@ -961,7 +1058,7 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
      const gl=renderer.getContext(),N=frames|0,dt=1/30;
      const metrics={update:[],submit:[],serialized:[],tris:[],calls:[]};
      const angles=(lng,lat)=>q.setFromRotationMatrix(new T.Matrix4().lookAt(map.toN([lng,lat]),origin,UP));
-     const cartScene=kind==='traveller-home'||kind==='traveller-camp';
+     const cartScene=Object.hasOwn(travellerScenes,kind);
      prime(cartScene?kind:kind==='chorus'?'chores':kind==='den'?'pack-den':'sleep');
      if(kind==='overview'){angles(16,30);zoom.value=alpine?0:.76;}
      else if(kind==='market'){angles(20,16);zoom.value=alpine?.64:1;}
@@ -1008,7 +1105,7 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    air(){render();return air;},
    life(){if(pouncePlanner.plan(s,distance,'rabbit'))beginHare();},
    review(kind){prime(kind);render();return day.state();},
-   greet(){askGreeting();},
+   greet(){askGreeting(true);},
    companionModel(){
      const model=day.friendFrame?.actor;
      if(!model)return null;

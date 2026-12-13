@@ -8,14 +8,18 @@ import {villageSites} from '../web/src/planet/alpine-town-life.js';
 const scene=new Scene(),A=makeAlpineAtlas(),sites=villageSites(A);
 const terrain=createAlpineTerrain(scene,A,{sites});
 const F=createAlpineFauna(scene,A,terrain),camera=new PerspectiveCamera(52,.475,.05,180);
-assert.equal(F.animals.length,12);
+assert.equal(F.animals.filter(a=>a.kind==='deer').length,5);
+assert.equal(F.animals.filter(a=>a.kind==='hare').length,4);
+assert.equal(F.animals.length,9);
+assert.equal(F.tap(A.lake),false,'no ghost target on the frozen lake');
+assert.equal(F.tap(A.pond),false,'no ghost target on the frozen tarn');
 assert.equal(F.squirrels.length,4);
 const actions=new Set(),gaps=[];
 for(const a of F.animals){
   let min=Infinity;
   for(const n of a.range.samples){
     const q=A.sample(n);
-    assert.ok(a.kind==='duck'?q.waterClearance<-.11:q.waterClearance>a.r);
+    assert.ok(q.waterClearance>a.r);
     assert.ok(q.pathDistance>.27+a.r);
     min=Math.min(min,terrain.obstacleClearance(n)-a.r,...sites.map(h=>A.metres(n,h.n)-h.margin-a.r));
     for(const b of F.animals)if(b!==a)
@@ -36,11 +40,11 @@ for(let i=0;i<3600;i++){
     if(i%10===0){
       const q=A.sample(a.n);
       const h=a.root.position.length()-A.radius;
-      assert.ok(h>=(a.kind==='duck'?q.waterHeight:q.height)-.007,a.id+' below ground');
+      assert.ok(h>=q.height-.007,a.id+' below ground');
     }
   }
 }
-for(const action of ['bound','flee','flush','watch','paddle','graze','walk','hop','tuck','crouch'])assert.ok(actions.has(action),action);
+for(const action of ['bound','flee','watch','graze','walk','hop','crouch'])assert.ok(actions.has(action),action);
 const stag=F.animals[0];
 F.update(.033,{dogN:stag.n});assert.equal(stag.state,'startle');
 F.update(.033,{pack:[{n:F.animals[1].n}]});assert.equal(F.animals[1].state,'startle');

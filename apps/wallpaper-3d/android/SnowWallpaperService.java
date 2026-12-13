@@ -1,6 +1,10 @@
 package org.wunderforge.yolky.snowpreview;
 
 import android.app.Presentation;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -10,6 +14,8 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.service.wallpaper.WallpaperService;
 import android.util.Log;
 import android.view.MotionEvent;
@@ -21,10 +27,61 @@ import android.view.WindowManager;
 import android.webkit.WebView;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.HashSet;
 
 /** The picker preview and the installed wallpaper have independent engines and surfaces. */
 public final class SnowWallpaperService extends WallpaperService {
     private static final String TAG = "YolkySnowEngine";
+    // One generation shared by overlapping lock/home engines. No disk writes
+    // on suspend. A fresh process cannot know about missed sleep broadcasts,
+    // so it conservatively starts at home, just like a fresh installation.
+    static final long SESSION = System.currentTimeMillis();
+    private static long cycle = 1;
+    static long currentCycle() { return cycle; }
+    private final HashSet<SnowEngine> applied = new HashSet<>();
+    private boolean asleep, sampledOff;
+    private final BroadcastReceiver power = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                if (!sampledOff) setAsleep(true);
+                sampledOff = false;
+            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
+                sampledOff = false;
+                setAsleep(false);
+            }
+        }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        cycle++; // A re-created service may have missed power broadcasts as well.
+        // Both actions are system-protected. A keyguard or visibility change
+        // alone does not mean that the display went to sleep.
+        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(power, filter);
+        samplePower();
+    }
+
+    @Override public void onDestroy() {
+        unregisterReceiver(power);
+        applied.clear();
+        super.onDestroy();
+    }
+
+    private void samplePower() {
+        boolean off = !getSystemService(PowerManager.class).isInteractive();
+        // Visibility can arrive ahead of the corresponding broadcast.
+        if (off && !asleep) sampledOff = true;
+        setAsleep(off);
+    }
+
+    private void setAsleep(boolean next) {
+        if (asleep == next) return;
+        asleep = next;
+        if (next) cycle++;
+        for (SnowEngine engine : applied) engine.powerChanged(next);
+    }
 
     @Override public Engine onCreateEngine() {
         return new SnowEngine();
@@ -42,9 +99,12 @@ public final class SnowWallpaperService extends WallpaperService {
         private VirtualDisplay display;
         private Presentation window;
         private WebView web;
+        private long acceptDownSince;
+        private boolean touching;
 
         @Override public void onCreate(SurfaceHolder surface) {
             super.onCreate(surface);
+            if (!isPreview()) applied.add(this);
             setTouchEventsEnabled(true);
             setOffsetNotificationsEnabled(false);
         }
@@ -74,6 +134,16 @@ public final class SnowWallpaperService extends WallpaperService {
         @Override public void onVisibilityChanged(boolean nowVisible) {
             super.onVisibilityChanged(nowVisible);
             visible = nowVisible;
+            if (!isPreview()) samplePower();
+            update();
+        }
+
+        private void powerChanged(boolean off) {
+            touching = false;
+            acceptDownSince = SystemClock.uptimeMillis();
+            // Prepare the next frame during sleep, not after exposing the
+            // old orbit on wake. A second delivery after resume is idempotent.
+            if (off && web != null) SnowWebView.syncCycle(web);
             update();
         }
 
@@ -82,7 +152,7 @@ public final class SnowWallpaperService extends WallpaperService {
         }
 
         private void update() {
-            if (!visible || !validSurface()) {
+            if (!visible || !validSurface() || (asleep && !isPreview())) {
                 pauseRenderer();
                 return;
             }
@@ -94,10 +164,13 @@ public final class SnowWallpaperService extends WallpaperService {
                 if (display == null) createRenderer();
                 else if (!connected) {
                     main.removeCallbacks(expireDetached);
-                    display.setSurface(holder.getSurface());
+                    // Do not expose the blank Presentation behind an invisible
+                    // WebView. Restore the view before reattaching its output.
                     web.setVisibility(View.VISIBLE);
                     web.onResume();
+                    if (!isPreview()) SnowWebView.syncCycle(web);
                     web.invalidate();
+                    display.setSurface(holder.getSurface());
                     connected = true;
                 }
             } catch (RuntimeException | LinkageError failure) {
@@ -106,13 +179,16 @@ public final class SnowWallpaperService extends WallpaperService {
         }
 
         private void pauseRenderer() {
+            touching = false;
             if (!connected) return;
             connected = false;
             try {
                 // Per-view only: pauseTimers() would freeze the picker or the other engine.
+                // Detach BEFORE hiding, or Android can cache the window's grey
+                // background as the last wallpaper frame until the next draw.
+                display.setSurface(null);
                 web.setVisibility(View.INVISIBLE);
                 web.onPause();
-                display.setSurface(null);
             } catch (RuntimeException | LinkageError failure) {
                 Log.w(TAG, "Discarding detached renderer", failure);
                 releaseRenderer();
@@ -156,6 +232,11 @@ public final class SnowWallpaperService extends WallpaperService {
 
         @Override public void onTouchEvent(MotionEvent input) {
             if (!visible || !connected || web == null || !web.isAttachedToWindow()) return;
+            int action = input.getActionMasked();
+            if (input.getDownTime() < acceptDownSince) return;
+            if (action == MotionEvent.ACTION_DOWN) touching = true;
+            if (!touching) return;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touching = false;
             // Surface, private display and WebView all use the same physical pixel space.
             MotionEvent event = MotionEvent.obtain(input);
             try { web.dispatchTouchEvent(event); }
@@ -206,6 +287,7 @@ public final class SnowWallpaperService extends WallpaperService {
 
         private void releaseRenderer() {
             main.removeCallbacksAndMessages(null);
+            touching = false;
             connected = false;
             final Presentation old = window;
             window = null;
@@ -234,6 +316,7 @@ public final class SnowWallpaperService extends WallpaperService {
         }
 
         @Override public void onDestroy() {
+            applied.remove(this);
             holder = null;
             visible = false;
             releaseRenderer();

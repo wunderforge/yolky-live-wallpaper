@@ -1,5 +1,8 @@
+import {robin} from './winter-plumage.js';
 import {placeSkyDisc,skySize,skyOrbit} from './sky-window.js';
 import * as T from 'three';
+import {reindeer,marmalade} from './forest-coats.js';
+export {reindeer};
 import {forestGuests} from './snow-visitors.js';
 import {wildlifePulse} from './world-rhythm.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
@@ -67,115 +70,6 @@ export function paper(label){
  }
  return {tri,stem,loft,gem,finish,count:()=>p.length/3};
 }
-const cream='#fff0ce',dark='#34252b',cocoa='#714029';
-export function reindeer(calf,antlers=!calf){
- const root=new T.Group(), body=paper('Winter coat and folded hooves'), neck=paper('Muzzle, ears and branching antlers');
- const coat=calf?'#c67843':'#9a5130', thigh=calf?'#ac6033':'#87442c';
- const limbs=[];root.name=calf?'Fawn':'Stag on the snowbank';
- body.loft([[-.53,.74,0,0],[-.42,.74,.19,.22],[-.18,.73,.22,.25],[.13,.73,.20,.22],[.32,.75,.22,.25],[.48,.79,.13,.16],[.51,.80,0,0]],coat,'#e1b179',8);
- body.stem([0,.81,-.44],[0,.66,-.62],.09,.01,cream,5);
- for(const k of [-1,1]){
-  const x=k*.13;
-  // One near forehoof is planted further forward; rear hocks bend backwards.
-  for(const [z,elbow,heel,y] of [[.30,.29+k*.04,.28+k*.075,.38],[-.34,-.26+k*.05,-.43+k*.05,.47]]){
-   const start=body.count();body.stem([x,.75,z],[x,.442,elbow],z>0?.088:.119,.052,thigh);
-   body.stem([x,.46,elbow],[x,.245,heel],.063,.034,cocoa);
-   body.stem([x,.26,heel],[x,.047,heel+.038],.034,.026,dark);
-   body.stem([x,.068,heel+.038],[x,.006,heel+.065],.034,.047,dark);limbs.push({start,end:body.count(),k,z});
-  }
-  if(calf)for(const [z,y] of [[-.32,.8],[-.15,.75],[-.04,.84],[.08,.76]])body.gem([.20*k,y,z],.02,.036,.05,cream);
- }
- // Entire neck rotates from the withers, not the face in isolation.
- neck.stem([0,-.014,-.044],[0,.46,.194],.181,.11,coat,7);
- neck.stem([0,-.063,.064],[0,.375,.247],.144,.072,cream,6);
- neck.loft([[.045,.442,0,0],[.145,.471,.137,.15],[.269,.442,.115,.124],[.435,.378,.073,.059],[.475,.375,0,0]],coat,cream,7);
- neck.gem([0,.40,.439],.073,.056,.068,dark);
- for(const k of [-1,1]){
-  const pt=(x,y,z)=>[k*x,y,z];
-  neck.stem(pt(.078,.53,.15),pt(.289,.70,.095),.069,0,coat,5,.82);
-  neck.tri(pt(.10,.56,.213),pt(.15,.55,.215),pt(.25,.669,.13),'#edb27a');
-  neck.gem(pt(.122,.477,.25),.027,.032,.029,dark);
-  if(antlers){
-   const horn='#623623',tip='#d58d53';
-   neck.stem(pt(.076,.554,.20),pt(.176,.764,.145),.041,.032,horn);
-   neck.stem(pt(.17,.75,.15),pt(.30,.83,-.055),.034,.02,horn);
-   neck.stem(pt(.29,.824,-.05),pt(.37,.99,-.107),.024,0,tip);
-   neck.stem(pt(.175,.742,.155),pt(.20,.919,.215),.03,0,horn);
-   neck.stem(pt(.23,.791,.052),pt(.27,.966,.039),.028,0,tip);
-   neck.stem(pt(.11,.638,.177),pt(.112,.752,.30),.023,0,horn);
-  }
- }
- const head=neck.finish();head.rotation.order="YXZ";head.scale.set(1,1.32,1.19);head.position.set(0,.814,.298);const jacket=body.finish();root.add(jacket,head);
- // Four separate articulated ranges in the original single body buffer.
- // Upper legs rotate around the shoulder/hip; hocks tuck while in flight.
- const pos=jacket.geometry.attributes.position,base=pos.array.slice();
- root.userData.gait=(phase,gain)=>{
-   for(const {start,end,k,z} of limbs){
-     const fore=z>0,beat=phase+(fore?0:2.54)+k*.34;
-     const swing=.57*gain*Math.sin(beat);
-     const bend=(fore?-.65:.59)*gain*Math.max(0,Math.sin(beat-.25));
-     for(let i=start;i<end;i++){
-       let y=base[3*i+1]-.75,w=base[3*i+2]-z;
-       const flex=Math.min(0,y+.45);
-       w+=flex*Math.sin(bend);y+=flex*(Math.cos(bend)-1);
-       pos.setXYZ(i,base[3*i],.75+y*Math.cos(swing)-w*Math.sin(swing),z+y*Math.sin(swing)+w*Math.cos(swing));
-     }
-   }
-   pos.needsUpdate=true;
- };
- return {root,head};
-}
-function marmalade(){
- const root=new T.Group(), coat=paper('Curled amber tabby'), mask=paper('Cat ears, forehead blaze and whisker pads');
- root.name='The porch cat';
- const ginger='#cb6325',stripe='#793626';
- coat.loft([[-.54,.26,0,0],[-.4,.29,.37,.28],[-.12,.32,.46,.31],[.17,.29,.41,.27],[.37,.26,0,0]],ginger,cream,8);
- for(const s of [-1,1]){
-  coat.stem([.19*s,.12,.12],[.19*s,.108,.51],.097,.077,cream,6);
-  mask.stem([.15*s,.148,0],[.245*s,.449,-.042],.121,0,ginger,5);
-  mask.tri([.08*s,.217,.093],[.232*s,.217,.069],[.22*s,.373,-.003],'#ea936b');
-  mask.gem([.102*s,.075,.216],.032,.03,.031,dark);
-  mask.gem([.068*s,-.015,.218],.10,.08,.062,cream);
- }
- for(const [a,b,r,c] of [[[.26,.24,-.32],[.48,.173,-.07],.109,ginger],[[.48,.17,-.08],[.4,.133,.257],.095,stripe],[[.4,.13,.245],[.268,.115,.404],.093,ginger],[[.268,.115,.393],[.057,.113,.452],.085,cream]])coat.stem(a,b,r,.089,c);
- mask.loft([[-.258,.02,0,0],[-.12,.03,.243,.25],[.112,.04,.247,.232],[.244,.021,0,0]],ginger,cream,7);
- mask.tri([-.066,.23,.124],[.066,.23,.124],[0,.096,.226],stripe);
- mask.gem([0,.013,.266],.04,.025,.027,dark);
- const head=mask.finish();head.position.set(-.083,.365,.201);root.add(coat.finish(),head);
- return {root,head};
-}
-function robin(){
- const root=new T.Group(),p=paper('Red-breasted winter robin');
- const ink='#283344',blue='#465672',frost='#d8e2e8',belly='#edf2f1';
- // Rounded body and pale shoulder mantle suggest an actual winter-plumped
- // robin, while the warm breast remains a clear distant cue.
- p.loft([[-.55,.39,0,0],[-.238,.332,.184,.193],[.035,.32,.257,.275],[.27,.38,.125,.145],[.31,.397,0,0]],blue,belly,6);
- p.stem([0,.282,.072],[0,.42,.238],.209,.155,'#e84b1e',7);
- p.tri([-.172,.412,.146],[0,.535,.105],[.172,.412,.146],frost);
- p.tri([-.155,.425,.095],[0,.468,.257],[.155,.425,.095],belly);
- p.gem([0,.393,.248],.174,.145,.106,'#fb6324');
- p.loft([[-.12,.534,0,0],[.052,.555,.181,.165],[.19,.557,.144,.14],[.27,.531,0,0]],ink,ink,6);
- p.stem([0,.54,.231],[0,.519,.395],.051,0,'#edac45',4);
- p.tri([-.093,.347,-.235],[.104,.316,-.239],[.05,.48,-.778],ink);
- for(const k of [-1,1]){
-  p.gem([.138*k,.564,.155],.024,.021,.027,cream);
-  p.stem([k*.088,.14,-.05],[.11*k,0,.04],.021,.018,cocoa,3);
-   p.gem([k*.164,.402,.126],.021,.018,.024,frost);
- }
- const bird=p.finish();
- const wings=paper('Folded wings');
- wings.tri([.134,.41,.11],[.293,.454,-.087],[.198,.318,-.47],ink);
- wings.tri([.293,.454,-.087],[.207,.28,-.076],[.198,.318,-.47],blue);
- wings.tri([.293,.454,-.087],[.134,.41,.11],[.207,.28,-.076],cream);
- const a=wings.finish(),b=a.clone();b.scale.x=-1;
- for(const w of [a,b]){w.position.set(.144*w.scale.x,.40,.074);w.rotation.order='ZXY';}
- a.geometry.translate(-.144,-.40,-.074);root.add(bird,a,b);
- return {root,pose(angle,open=0){
-   a.rotation.y=-open*1.27;b.rotation.y=-a.rotation.y;
-   a.rotation.z=angle;b.rotation.z=-angle;
- }};
-}
-
 // Deliberately bounded search performed once, on the same sphere and clearances
 // as the dog. Each pair is placed on one bank, not arbitrarily on the ice.
 function sites(map,landscape){
@@ -339,8 +233,7 @@ export function createWildlife(root,{map,landscape,camera}){
  }
  // All four robins share the same body and two wings. Mirror the left wing
  // once in geometry rather than passing a negative-scale instance to WebGL.
- const parts=template.root.children.map((part,i)=>{
-  if(i===2){part.geometry=part.geometry.clone().scale(-1,1,1);part.scale.x=1;}
+ const parts=template.root.children.map(part=>{
   const batch=new T.InstancedMesh(part.geometry,part.material,robins.length);
   batch.name='Winter robins: '+part.name;batch.frustumCulled=false;
   batch.instanceMatrix.setUsage(T.DynamicDrawUsage);gifts.add(batch);return batch;
@@ -508,10 +401,10 @@ export function createWildlife(root,{map,landscape,camera}){
    }
   }
   for(const mesh of parts)mesh.instanceMatrix.needsUpdate=true;
-  visitors.update(t);
+  visitors.update(t,camera);
   if(!proof)return;
   let draws=0,triangles=0;
-  gifts.traverse(o=>{if(o.isMesh){draws++;triangles+=o.geometry.attributes.position.count*(o.isInstancedMesh?o.count:1)/3;}});
+  gifts.traverse(o=>{if(o.isMesh){draws++;triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)*(o.isInstancedMesh?o.count:1)/3;}});
   const screen=o=>o.position.clone().project(camera).toArray();
   const centres=[...grazers,...robins,...visitors.species.flatMap(g=>g.animals)].map(g=>g.root.position.toArray());
   return {clearance:{scares,centres},visitors:visitors.state(),deer:grazers.map(g=>screen(g.root)),cat:cat?screen(cat.root):null,robins:robins.map(b=>screen(b.root)),

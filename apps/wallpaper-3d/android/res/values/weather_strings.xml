@@ -1,3 +1,3 @@
 <resources>
-<string name="review_weather">Weather</string><string name="weather_clear">Clear skies</string><string name="weather_light">Light snow</string><string name="weather_heavy">Snow shower</string><string name="weather_auto">Natural weather</string>
+<string name="review_weather">Simulated weather</string><string name="weather_clear">Clear skies</string><string name="weather_light">Cloudy · Light snow in winter</string><string name="weather_heavy">Overcast · Snow shower in winter</string><string name="weather_auto">Seasonal changes</string>
 </resources>

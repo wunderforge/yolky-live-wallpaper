@@ -2,7 +2,7 @@
     <string name="review_sky">Melbourne sky</string>
     <string name="sky_now">Right now</string>
     <string name="sky_noon">Today · noon</string>
-    <string name="sky_tonight">Tonight · 10:30 pm</string>
+    <string name="sky_tonight">Find the Southern Cross · 10:30 pm</string>
     <string name="sky_other_season">Six months later · 10:30 pm</string>
     <string name="sky_winter_core">The Milky Way · July night</string>
 </resources>

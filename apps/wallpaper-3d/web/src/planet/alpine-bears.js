@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {Facets} from './winter-mesh.js';
+import {makeBearCoat} from './bear-coat.js';
 
 const V=T.Vector3,TAU=2*Math.PI;
 const sat=x=>Math.max(0,Math.min(1,x)),ease=x=>sat(x)**2*(3-2*sat(x));
@@ -10,44 +10,16 @@ const finite=x=>Number.isFinite(x)?x:0;
 // the sow from either canine. Both cubs keep the family muzzle, but their
 // heads and paws grow more slowly than the rest of the rig.
 function familyRig(group){
-  const body=new Facets(),head=new Facets(),paw=new Facets();
-  const cocoa=0x75412c,umber=0x4f2e23,caramel=0xa7663d,honey=0xc98855,ink=0x241c20;
-  body.ball(cocoa,0,.288,-.04,.406,.386,.669);
-  body.ball(0x633722,0,.281,-.203,.391,.368,.369);
-  body.ball(0x875034,0,.352,.127,.437,.399,.41,[.18,0,0]);
-  body.chip(0x9d6037,0,.472,.104,.342,.174,.294);
-  body.chip(caramel,0,.323,.243,.335,.268,.188);
-  body.chip(0xc99361,0,.316,.306,.199,.162,.068,[.33,0,0]);
-  body.chip(umber,0,.35,-.386,.116,.091,.103);
-  for(const s of [-1,1]){
-    body.chip(cocoa,.139*s,.271,-.183,.15,.246,.227);
-    body.chip(0x633823,.148*s,.264,.138,.153,.241,.205);
-    body.chip(0x98603a,.133*s,.398,.15,.113,.15,.202,[.3,0,s*.16]);
-  }
-  head.ball(0x945432,0,0,0,.342,.311,.317);
-  head.ball(caramel,0,.045,.043,.291,.239,.226);
-  for(const s of [-1,1]){
-    head.ball(umber,s*.131,.115,-.042,.112,.124,.085,[0,s*.13,-s*.21]);
-    head.chip(0xc17d59,s*.132,.117,-.007,.066,.075,.028);
-    head.chip(caramel,s*.084,-.036,.079,.135,.114,.115);
-    head.chip(ink,s*.075,.025,.138,.038,.042,.028);
-    head.chip(0xffefd1,s*.073,.032,.151,.013,.012,.01);
-    head.chip(0xd99f6a,s*.081,.062,.116,.054,.024,.027,[.12,0,-s*.18]);
-  }
-  head.ball(0xe5b67e,0,-.036,.145,.168,.122,.16);
-  head.chip(ink,0,-.013,.211,.084,.056,.061);
-  head.chip(0x493026,0,-.069,.202,.068,.009,.018);
-  paw.ball(umber,0,-.08,0,.135,.236,.15);
-  paw.chip(0x492721,0,-.179,.023,.126,.082,.173);
+  const {body,head,paw}=makeBearCoat();
   const fur=new T.MeshLambertMaterial({vertexColors:true});
   function batch(name,geo,mat,count){
     const mesh=new T.InstancedMesh(geo,mat,count);
     mesh.name=name;mesh.frustumCulled=false;mesh.receiveShadow=mat===fur;group.add(mesh);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);return mesh;
   }
-  const backs=batch('Cinnamon bear family',body.geometry(),fur,3),
-    faces=batch('Round ears and honey muzzles',head.geometry(),fur,3),
-    feet=batch('Padding through snow',paw.geometry(),fur,12);
+  const backs=batch('Cinnamon bear family',body,fur,3),
+    faces=batch('Round ears and honey muzzles',head,fur,3),
+    feet=batch('Padding through snow',paw,fur,12);
   const shadow=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false});
   const xy=[0,0,0],rgb=[.05,.038,.042,.39],ids=[];
   for(let i=0;i<12;i++){
@@ -78,7 +50,7 @@ function familyRig(group){
     part(backs,i,0,back,0,.029*stride+.10*play,0,roll,1,1+.017*breath,1);
     const lift=.386+back-.073*lie-.099*nose+.061*alert+.007*breath;
     const k=i?1.19:1;
-    part(faces,i,0,lift,.283+.035*lie,.16+.58*nose+.32*lie-.64*alert-.12*play,
+    part(faces,i,0,lift,.283+.035*lie,.12+.46*nose+.32*lie-.64*alert-.12*play,
       (.15+.21*nose)*Math.sin(t*1.41+i)+.24*lie,.08*breath+.14*play,k,k,k);
     for(let j=0;j<4;j++){
       const side=j%2===0?1:-1,front=j<2?1:-1;
@@ -88,7 +60,25 @@ function familyRig(group){
         front*.18+pad*.04+front*.08*lie,-.46*pad-.67*front*lie,0,0,i?1.14:1,1-.52*lie,1);
     }
   }
-  return {pose,flush(){for(const m of meshes)m.instanceMatrix.needsUpdate=true;},
+  // Use the exact displayed instance matrices, including cub scale and gait.
+  // InstancedMesh's aggregate sphere is cached and stale after a walk; do
+  // this on taps, never on the render loop.
+  const hits=[];
+  function pick(raycaster){
+    if(!group.visible)return null;
+    group.updateWorldMatrix(true,true);
+    let best=null;
+    for(const mesh of [backs,faces,feet]){
+      mesh.computeBoundingSphere();
+      hits.length=0;
+      raycaster.intersectObject(mesh,false,hits);
+      const hit=hits[0];
+      if(hit&&(!best||hit.distance<best.distance))
+        best={distance:hit.distance,index:mesh===feet?Math.floor(hit.instanceId/4):hit.instanceId};
+    }
+    return best;
+  }
+  return {pose,pick,flush(){for(const m of meshes)m.instanceMatrix.needsUpdate=true;},
     dispose(){for(const m of meshes){m.dispose();m.geometry.dispose();}fur.dispose();shadow.dispose();}};
 }
 
@@ -106,18 +96,27 @@ export function createAlpineBears(scene,A,landscape){
     return out.copy(origin).addScaledVector(inward,y/R).addScaledVector(right,(x-.8*Math.max(0,y-BEND))/R).normalize();
   }
   const actors=[0,1,2].map(i=>({n:new V(),position:new V(),rotation:new T.Quaternion(),size:[1,.478,.421][i],
-    gait:i,speed:0,nose:0,lie:0,alert:0,play:0,yaw:Math.PI,state:'sleep',r:i?.252:.508}));
+    gait:i,tapped:0,speed:0,nose:0,lie:0,alert:0,play:0,yaw:Math.PI,state:'sleep',r:i?.252:.508}));
   const frame={stage:'sleep',focus:actors[0].n,barking:false,barkBeat:0};
   const basis=new T.Matrix4(),cross=new V(),dir=new V(),old=new V(),mat=new T.Matrix4();
   const frustum=new T.Frustum(),volume=new T.Sphere(point(0,3.55).multiplyScalar(R+.30),3.68);
 
-  let elapsed=0,clock=0,press=0,paired=0,lock=0,alarm=-1,depth=4.87,velocity=0,play=0,ready=false;
+  let elapsed=0,clock=0,paired=0,lock=0,alarm=-1,depth=4.87,velocity=0,play=0,ready=false;
   let nearAge=0,inspection=0,lastBin=-1,leaves=0;
   const approach=(x,y,t)=>x+Math.max(-t,Math.min(t,y-x));
-  function tap(n){
-    if(!actors.some(a=>a.n.distanceTo(n)*R<a.r+.135))return false;
-    if(press<=0&&alarm<0)press=3.65;
+  function tapIndex(index){
+    if(!Number.isInteger(index)||!actors[index]||!group.visible)return false;
+    actors[index].tapped=index===0?3.2:2.32;
+    lastBin=-1;
     return true;
+  }
+  function tap(n){
+    let best=-1,dist=Infinity;
+    for(let i=0;i<actors.length;i++){
+      const d=actors[i].n.distanceTo(n)*R;
+      if(d<actors[i].r+.135&&d<dist){best=i;dist=d;}
+    }
+    return tapIndex(best);
   }
   function update(dt,{seconds,weather,dark,camera,dogN,friendN}={}){
     const h=Math.min(.25,Math.max(0,finite(dt)));
@@ -126,7 +125,8 @@ export function createAlpineBears(scene,A,landscape){
     const minute=mod(clock,384),day=Math.floor(clock/384);
     const light=finite(typeof dark==='function'?dark(frame.focus):dark);
     const tucked=light>.71||finite(weather?.snow??weather?.intensity)>.71;
-    press=Math.max(0,press-h);lock=Math.max(0,lock-h);inspection=Math.max(0,inspection-h);
+    for(const a of actors)a.tapped=Math.max(0,a.tapped-h);
+    lock=Math.max(0,lock-h);inspection=Math.max(0,inspection-h);
     const sniff=minute>151&&minute<272;
     const edge=mod(day,3)===1&&minute>=205&&minute<243;
     const playTime=(minute>=88&&minute<135)||(minute>=280&&minute<308);
@@ -135,7 +135,7 @@ export function createAlpineBears(scene,A,landscape){
     const both=ready&&Math.min(d1,d2)>=1.10&&Math.max(d1,d2)<=3.3&&dogN.distanceTo(friendN)*R>.47;
     paired=both&&!lock&&alarm<0?paired+h:0;
     if(paired>=.24){
-      paired=0;alarm=0;leaves++;lock=101;inspection=press=0;
+      paired=0;alarm=0;leaves++;lock=101;inspection=0;
     }
     if(alarm>=0){alarm+=h;if(alarm>=11)alarm=-1;}
     const near=Math.min(d1,d2);
@@ -143,7 +143,7 @@ export function createAlpineBears(scene,A,landscape){
     const threat=ready&&near<1.1;
     if(threat){lock=Math.max(lock,32);inspection=0;}
     const retreat=alarm>=0||lock>72||threat;
-    const watch=press>0||(nearAge>0&&nearAge<4.5);
+    const watch=(nearAge>0&&nearAge<4.5);
     const grazing=!tucked&&sniff;
     const frisk=!tucked&&playTime;
     let goal=tucked?5.05:frisk?4.25:grazing?edge?1.94:3.36+.38*Math.sin(clock*.107):4.87;
@@ -187,11 +187,13 @@ export function createAlpineBears(scene,A,landscape){
       point(x,y,a.n);
       const motion=ready?old.distanceTo(a.n)*R:0;
       a.gait+=motion*(i?24:14);
-      const relax=idle||(!walking&&retreat&&alarm<0);
-      a.state=walking?i?'follow':'lead':i&&play>.4?'pounce':frame.stage;
+      const notice=a.tapped>0;
+      const relax=!notice&&(idle||(!walking&&retreat&&alarm<0));
+      a.state=notice?'notice':walking?i?'follow':'lead':i&&play>.4?'pounce':frame.stage;
       const active=motion>h*.024&&h>0;
       let heading=active?Math.atan2(a.n.dot(right)-old.dot(right),a.n.dot(inward)-old.dot(inward)):a.yaw;
-      if(play>.90)heading=i?-sign*Math.PI/2:.24*Math.sin(elapsed*1.76);
+      if(notice&&!active&&!retreat)heading=Math.PI;
+      else if(play>.90)heading=i?-sign*Math.PI/2:.24*Math.sin(elapsed*1.76);
       else if(!active&&play>.45)heading=i?-sign*Math.PI/2:0;
       else if(!active&&(watch||alarm>=0&&alarm<1.23))heading=Math.PI;
       else if(!active&&relax)heading=i?-sign*1.18:2.79;
@@ -201,10 +203,11 @@ export function createAlpineBears(scene,A,landscape){
       const blend=ready?1-Math.exp(-h*4.8):1;
       a.speed+=(Math.min(1,motion/(Math.max(.001,h)*.52))-a.speed)*blend;
       a.lie+=((relax?1:0)-a.lie)*blend;
-      a.alert+=((watch||alarm>=0&&alarm<1.23||!i&&play>.25?1:0)-a.alert)*blend;
-      a.nose+=((!relax&&!active&&!watch&&alarm<0&&play<.4?.72+.24*Math.sin(clock*2.7+i):0)-a.nose)*blend;
+      a.alert+=((notice||watch||alarm>=0&&alarm<1.23||!i&&play>.25?1:0)-a.alert)*blend;
+      a.nose+=((!relax&&!active&&!notice&&!watch&&alarm<0&&play<.4?.72+.24*Math.sin(clock*2.7+i):0)-a.nose)*blend;
       a.play=play*bounce;
     }
+    if(actors.some(a=>a.tapped>0)&&!retreat)frame.stage='notice';
     if(redraw){renderPose();lastBin=bin;}
     ready=true;return frame;
   }
@@ -237,7 +240,7 @@ export function createAlpineBears(scene,A,landscape){
   let live=null;
   function clearReview(){
     if(!live)return;
-    ({elapsed,clock,press,paired,lock,alarm,depth,velocity,play,nearAge,leaves}=live);
+    ({elapsed,clock,paired,lock,alarm,depth,velocity,play,nearAge,leaves}=live);
     Object.assign(frame,live.frame);inspection=0;
     actors.forEach((a,i)=>{
       const n=a.n;
@@ -248,9 +251,9 @@ export function createAlpineBears(scene,A,landscape){
     live=null;lastBin=-1;renderPose();
   }
   function review(){
-    if(!live)live={elapsed,clock,press,paired,lock,alarm,depth,velocity,play,nearAge,leaves,
+    if(!live)live={elapsed,clock,paired,lock,alarm,depth,velocity,play,nearAge,leaves,
       frame:{...frame},actors:actors.map(a=>({...a,n:a.n.clone()}))};
-    alarm=-1;lock=paired=press=0;nearAge=0;inspection=180;depth=1.94;velocity=play=0;ready=false;
+    alarm=-1;lock=paired=0;for(const a of actors)a.tapped=0;nearAge=0;inspection=180;depth=1.94;velocity=play=0;ready=false;
     update(0);return [...BEAR_VIEW];
   }
   function state(){
@@ -258,6 +261,6 @@ export function createAlpineBears(scene,A,landscape){
       depth,leaves,visible:group.visible,actors:actors.map(a=>({state:a.state,n:a.n.toArray()}))};
   }
   update(0);
-  return {group,actors,update,review,clearReview,cull,tap,state,get location(){return A.chart.ll(frame.focus.toArray());},
+  return {group,actors,update,review,clearReview,cull,pick:rig.pick,tapIndex,tap,state,get location(){return A.chart.ll(frame.focus.toArray());},
     dispose(){rig.dispose();group.removeFromParent();}};
 }

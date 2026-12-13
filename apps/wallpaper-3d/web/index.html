@@ -46,6 +46,7 @@
     #snow-boot:not([hidden]){display:grid;position:fixed;inset:0;place-items:center;background:#101820;color:#fff;opacity:1;transition:opacity 150ms ease;font:600 15px system-ui;text-align:center;z-index:4}
     #snow-boot[data-phase="ready"]{opacity:0;pointer-events:none}
     #snow-boot[data-phase="unavailable"]{background:#101820 url("./snow-fallback.jpg") center/cover}
+    #snow-boot[data-live-calendar]:not([data-phase="unavailable"]){background:radial-gradient(ellipse at 50% 64%,#304e51 0%,#182d35 55%,#101820 100%)}
     @media (prefers-reduced-motion:reduce){#snow-boot:not([hidden]){transition:none}}
     #snow-boot-message{position:absolute;top:max(18px,env(safe-area-inset-top));margin:0 14px;background:#101820d9;border-radius:10px;padding:10px 16px;max-width:90%}
     </style>
@@ -54,11 +55,19 @@
       const url=new URL(location.href);
       if(url.searchParams.get('native')!=='1')return;
       const layer=document.getElementById('snow-boot'), msg=document.getElementById('snow-boot-message');
-      if(url.searchParams.get('world')==='alpine'){
+      const alpine=url.searchParams.get('world')==='alpine';
+      const calendar=alpine&&url.searchParams.get('climate')==='melbourne';
+      function showAlpineFallback(){
         layer.style.backgroundImage='url("./alpine-fallback.jpg")';
         layer.style.backgroundSize='cover';
         layer.style.backgroundPosition='center';
       }
+      // The calendar always renders real season art on its first frame; a
+      // winter splash would look like that season unexpectedly changed.
+      if(calendar){
+        layer.dataset.liveCalendar='';
+        msg.textContent=navigator.language?.startsWith('zh')?'正在打开 Yolky 的小世界…':'Opening Yolky’s world…';
+      }else if(alpine)showAlpineFallback();
       layer.hidden=false;
       let ready=false,retrying=false;
       document.documentElement.dataset.yolkyNative='true';
@@ -79,6 +88,7 @@
           retrying=true;msg.textContent='Trying compatible graphics…';url.searchParams.set('quality','snowSafe');location.replace(url.href);return;
         }
         clearTimeout(wait);clearTimeout(stalled);layer.hidden=false;layer.dataset.phase='unavailable';msg.textContent='3D could not start on this device.';
+        if(alpine)showAlpineFallback();
       };
       const wait=setTimeout(()=>{if(!ready)msg.textContent='Preparing the 3D scene…';},7000);
       const stalled=setTimeout(()=>window.__snowBootFailure('graphics startup timed out'),52000);

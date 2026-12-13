@@ -1,58 +1,14 @@
 import * as T from 'three';
+import {fox} from './forest-coats.js';
+import {hare} from './hare-coat.js';
+export {hare};
 import {wildlifePulse} from './world-rhythm.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 const V=T.Vector3,PI=Math.PI,ease=T.MathUtils.smoothstep;
-const russet='#db5624',sun='#ff8c38',ivory='#fff2d8',boot='#492b31';
-// Body + tail / body + ears. A family shares these two draw calls, not
-// a mini scene graph of dozens of opaque objects per animal.
-function fox(paper){
- const b=paper('Copper foxes'),tail=paper('Snow-tipped brushes');
- b.loft([[-.42,.31,0,0],[-.34,.30,.15,.16],[.07,.30,.16,.15],[.21,.31,.17,.185],[.30,.35,0,0]],russet,ivory,7);
- for(const k of [-1,1]){
-   for(const z of [-.265,.135]){
-     b.stem([k*.101,.31,z],[k*.103,.119,z+.033*k],.074,.047,russet,4);
-     b.stem([k*.103,.15,z+.03*k],[k*.107,.007,z+.047*k],.049,.035,boot,4);
-   }
-   b.stem([k*.112,.566,.237],[k*.173,.829,.17],.111,.014,boot,4);
-   b.tri([k*.03,.6,.302],[k*.197,.577,.32],[k*.162,.777,.208],sun);
-   b.gem([k*.124,.42,.311],.116,.086,.106,ivory);
- }
- b.loft([[.05,.5,0,0],[.135,.511,.16,.144],[.264,.484,.209,.197],[.379,.477,.166,.13],[.458,.421,.085,.071],[.544,.4,.044,.028]],sun,ivory,7);
- b.gem([0,.415,.533],.054,.047,.047,boot);
- for(const k of [-1,1])b.gem([k*.109,.519,.395],.036,.034,.03,boot);
- tail.loft([[.03,0,.074,.076],[-.227,.03,.133,.137],[-.444,.168,.117,.13]],russet,'#b84222',6);
- tail.loft([[-.444,.168,.117,.13],[-.575,.256,.077,.082],[-.688,.355,0,0]],ivory,'#efcfa7',6);
- return [b.finish(),tail.finish(),[0,.28,-.32]];
-}
-export function hare(paper){
- const b=paper('Mountain hares'),ears=paper('Black-tipped ears'),cream='#fff4d4',gold='#c29572';
- // Winter coat: a cool pearl-grey guard hair over a warm ivory belly keeps
- // the hare legible on snow without turning it into a flat white blob.
- const winter='#d9e1e6',shadow='#aab8c2',under='#f7f1df';
- b.loft([[-.389,.204,0,0],[-.281,.248,.167,.213],[-.015,.25,.182,.20],[.139,.237,.128,.161],[.21,.24,0,0]],winter,under,7);
- b.gem([0,.201,-.389],.091,.098,.105,cream);
- // Layered cheek and shoulder planes read as dense winter fur at phone scale.
- b.loft([[.043,.366,0,0],[.143,.366,.143,.144],[.24,.361,.15,.133],[.341,.33,.105,.08],[.391,.327,0,0]],winter,under,7);
- b.tri([-.135,.282,.106],[.135,.282,.106],[0,.365,.185],shadow);
- b.tri([-.116,.302,.145],[0,.323,.212],[.116,.302,.145],under);
- for(const k of [-1,1]){
-   b.gem([k*.121,.378,.266],.035,.032,.032,boot);
-   b.gem([k*.125,.097,-.123],.105,.117,.168,under);
-   b.stem([k*.079,.211,.128],[k*.081,.019,.205],.055,.042,under,4);
-   ears.stem([k*.063,-.02,0],[k*.123,.30,-.111],.051,.068,winter,5);
-   ears.stem([k*.123,.30,-.111],[k*.139,.408,-.141],.068,.012,shadow,5);
-   ears.tri([k*.05,0,.05],[k*.181,.28,-.059],[k*.082,.28,-.055],'#d98d92');
-   // Short inner-ear rim and cheek tuft, staying inside the original bound.
-   ears.tri([k*.075,.052,-.013],[k*.118,.255,-.094],[k*.102,.255,-.068],'#f0b2b4');
-   b.gem([k*.153,.333,.30],.017,.016,.014,under);
- }
- b.gem([0,.328,.383],.021,.017,.018,shadow);
- b.gem([0,.315,.405],.013,.010,.011,'#34252b');
- return [b.finish(),ears.finish(),[0,.46,.17]];
-}
 export function forestGuests({map,landscape,gifts,grazers,paper,reindeer,sit,seat,smudges}){
  const R=map.radius??LEGACY_RADIUS;
  const at=landscape.home.at,forest=[],species=[],matrix=new T.Matrix4(),local=new T.Matrix4(),z=new V(),tangent=new V();
+ const view=new T.Frustum(),projection=new T.Matrix4(),swept=new T.Sphere();
  const alpine=!!map.nodes?.pasture;
  const n0=at(3.58,-.74),n1=at(2.30,-.72);
  const walk=n1.clone().sub(n0).normalize();
@@ -89,7 +45,9 @@ export function forestGuests({map,landscape,gifts,grazers,paper,reindeer,sit,sea
      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.name=m.name;
      mesh.frustumCulled=false;gifts.add(mesh);return mesh;
    });
-   species.push({key,batches,animals,pivot:new V(...origin)});
+   const volume=new T.Sphere().makeEmpty();
+   for(const a of animals){swept.center.copy(a.base);swept.radius=a.escape+.96;volume.union(swept);}
+   species.push({key,batches,animals,volume,pivot:new V(...origin)});
  }
  // [trail position, lane, size, facing, escape position, escape lane].
  // Leave the gate turnout open for two dogs passing shoulders.
@@ -209,9 +167,16 @@ export function forestGuests({map,landscape,gifts,grazers,paper,reindeer,sit,sea
    if(clock-a.stamp<7.52)return;
    a.stamp=clock;a.alert=true;a.forage=false;
  }
- function update(t){
+ function update(t,camera=null){
+   if(camera)view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   const inner=R-.64,eye=camera?.position;
+   const horizon=eye?Math.sqrt(Math.max(0,eye.lengthSq()-inner*inner)):Infinity;
    for(const group of species){
      const foxes=group.key==='fox';
+     const outer=group.volume.center.length()+group.volume.radius;
+     const reach=horizon+Math.sqrt(Math.max(0,outer*outer-inner*inner))+group.volume.radius;
+     const draw=!eye||view.intersectsSphere(group.volume)&&eye.distanceToSquared(group.volume.center)<=reach*reach;
+     for(const m of group.batches)m.visible=draw;
      for(const a of group.animals){
        const root=a.root,id=a.id,u=clock-a.stamp,phase=t*.89+a.serial*1.71;
        // If disturbed, one animal only breaks cover in a pair of hops.
@@ -236,12 +201,13 @@ export function forestGuests({map,landscape,gifts,grazers,paper,reindeer,sit,sea
        root.rotateY(.29*notice*Math.sin(phase*.9));
        root.rotateX((foxes?.08:.13)*notice+.014*Math.sin(t*2+a.serial)+sniff*(.105+.075*Math.cos(t*4.5))-.17*surprise);
        root.scale.y=a.size*(1+.015*Math.sin(phase*2.8));
-       root.updateMatrix();group.batches[0].setMatrixAt(id,root.matrix);
+       root.updateMatrix();if(!draw)continue;
+       group.batches[0].setMatrixAt(id,root.matrix);
        if(foxes)local.makeRotationY((.24+notice*.51+.56*hop)*Math.sin(phase*1.6+hop));
        else local.makeRotationX(.08*Math.sin(t*.9+id)+.49*notice-.42*hop);
        group.batches[1].setMatrixAt(id,local.setPosition(group.pivot).premultiply(root.matrix));
      }
-     for(const m of group.batches)m.instanceMatrix.needsUpdate=true;
+     if(draw)for(const m of group.batches)m.instanceMatrix.needsUpdate=true;
    }
  }
  function preview(){young.root.visible=true;if(houseFox){houseFox.stamp=-100;houseFox.startle=-100;houseFox.alert=true;houseFox.forage=false;}pass='edge';progress=0;aborted=false;wait=0;body.quaternion.copy(restQ);visit();poseDeer(0,.001);}

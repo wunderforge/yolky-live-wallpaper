@@ -6,32 +6,6 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 const wrap=(x,span)=>((x%span)+span)%span;
 const norm=x=>T.MathUtils.clamp(x,0,1);
 
-function winterCoatFinish(material){
-  material.roughness=Math.max(.91,material.roughness);
-  material.metalness=0;
-  const before=material.onBeforeCompile;
-  material.onBeforeCompile=function(shader,renderer){
-    before.call(this,shader,renderer);
-    const declaration='\nvarying vec3 winterHorseBind;\n';
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>'+declaration)
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nwinterHorseBind=position;');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>'+declaration)
-      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-       // Broad shoulders and barrel pick up a little of the world's
-       // cut-paper light. Keep the face, hoofs and mane smooth and exact.
-       float winterPaper = smoothstep(.58,1.01,winterHorseBind.y)
-          * (1.-smoothstep(1.36,1.79,winterHorseBind.y))
-          * (1.-smoothstep(.46,.98,winterHorseBind.z));
-       vec3 paperFace = normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
-       if(dot(paperFace,normal)<0.)paperFace=-paperFace;
-       normal=normalize(mix(normal,paperFace,.34*winterPaper));`)
-      .replace('#include <color_fragment>',`#include <color_fragment>
-       float quietTooth=sin(winterHorseBind.x*91.+winterHorseBind.z*66.)
-          * sin(winterHorseBind.y*83.-winterHorseBind.z*37.);
-       diffuseColor.rgb *= .996+.022*quietTooth;`);
-  };
-}
-
 // Horse is placed and steered by the existing traveller. The art asset
 // supplies the pose only: it must not animate itself along the route.
 export async function loadTravellerHorse(base,{
@@ -44,13 +18,6 @@ export async function loadTravellerHorse(base,{
   finally{decoder.dispose();}
   const clips=new Map(asset.animations.map(c=>[c.name,c]));
   if(!clips.has(walk))throw new Error('Traveller horse requires a real stationary walk clip');
-  const seen=new Set();
-  asset.scene.traverse(o=>{
-    if(!o.isMesh)return;
-    for(const m of (Array.isArray(o.material)?o.material:[o.material])){
-      if(m?.isMeshStandardMaterial&&!seen.has(m)){seen.add(m);winterCoatFinish(m);}
-    }
-  });
   const ext=new T.Box3().setFromObject(asset.scene,true),span=ext.max.y-ext.min.y;
   if(!Number.isFinite(span)||span<.01)throw new Error('Empty traveller horse');
   const scale=height/span;
@@ -67,8 +34,8 @@ export async function loadTravellerHorse(base,{
     model.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true;}});
     // Use the same dark leather as the short traces on the cart.
     const girth=new T.Mesh(girthGeometry,girthMaterial);girth.name='Working leather girth';
-    girth.position.copy(mount);girth.position.x=0;
-    girth.scale.set(mount.x,.139,.325);group.add(girth);
+    girth.position.copy(mount);girth.position.x=0;girth.position.y+=.019;
+    girth.scale.set(mount.x,.158,.325);group.add(girth);
     const mixer=new T.AnimationMixer(body);
     const make=name=>{
       const c=clips.get(name);
@@ -80,7 +47,7 @@ export async function loadTravellerHorse(base,{
     const neckBone=body.getObjectByName(neck),headBone=body.getObjectByName(head);
     const neckPose=new T.Quaternion(),headPose=new T.Quaternion();
     let ownPose=false,speed=0,grazeWeight=0,phase=0,last=null,lastRoad=null;
-    function pose(seconds,pace,bow,_rest,_excited,road){
+    function pose(seconds,pace,bow,_rest,_excited,road,attention=0){
       if(ownPose){if(neckBone)neckBone.quaternion.copy(neckPose);if(headBone)headBone.quaternion.copy(headPose);}
       const dt=last===null?0:T.MathUtils.clamp(seconds-last,0,.1);
       last=seconds;
@@ -104,6 +71,15 @@ export async function loadTravellerHorse(base,{
       if(!atGrass&&grazeWeight>.001){
         neckBone?.rotateX(.44*grazeWeight);
         headBone?.rotateX(.18*grazeWeight);
+      }
+      // Signed attention turns towards the viewer, additive to the walk.
+      // Sirocco was rigged Z-up, so local Z is the turn, X is the nod.
+      if(attention){
+        const turn=T.MathUtils.clamp(attention,-1,1),perk=Math.abs(turn);
+        neckBone?.rotateX(-(.108+.26*grazeWeight)*perk);
+        headBone?.rotateX(-(.169+.12*grazeWeight)*perk);
+        neckBone?.rotateZ(.15*turn);
+        headBone?.rotateZ(.275*turn);
       }
     }
     const left=body.getObjectByName('Hitch.L'),right=body.getObjectByName('Hitch.R');
