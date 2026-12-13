@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.wunderforge.yolky.snowpreview" android:versionCode="7" android:versionName="0.7-preview">
+  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
+  <uses-feature android:name="android.software.live_wallpaper" android:required="false"/>
+  <application android:allowBackup="false" android:hardwareAccelerated="true" android:label="Yolky 3D Snow" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/planet_icon">
+    <activity android:name=".PreviewActivity" android:screenOrientation="portrait" android:exported="true" android:configChanges="keyboardHidden|orientation|screenSize">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <service android:name=".SnowWallpaperService" android:label="@string/snow_wallpaper_name"
+             android:exported="true" android:permission="android.permission.BIND_WALLPAPER">
+      <intent-filter>
+        <action android:name="android.service.wallpaper.WallpaperService"/>
+      </intent-filter>
+      <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper"/>
+    </service>
+  </application>
+</manifest>

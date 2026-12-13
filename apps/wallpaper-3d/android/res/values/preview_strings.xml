@@ -1,0 +1,14 @@
+<resources>
+  <string name="set_live_wallpaper">Set as live wallpaper</string>
+  <string name="no_live_wallpaper">This device does not provide an Android live wallpaper picker.</string>
+  <string name="review_scene">Watch a moment</string>
+  <string name="review_pounce">Pounce</string>
+  <string name="review_chores">Gather firewood</string>
+  <string name="review_owner">Meet the owner</string>
+  <string name="review_food">Dinner</string>
+  <string name="review_water">Drink water</string>
+  <string name="review_sleep">Rest by the fire</string>
+  <string name="review_trot">Brisk trot</string>
+  <string name="review_live">Back to live view</string>
+</resources>
+

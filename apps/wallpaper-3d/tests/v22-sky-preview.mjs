@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {skyMoment,skyMomentLabel} from '../web/src/planet/sky-preview.js';
+const now=Date.parse('2026-12-13T05:00:01Z');
+const iso=kind=>new Date(skyMoment(kind,now).second*1000).toISOString();
+assert.equal(iso('sky-now'),'2026-12-13T05:00:01.000Z');
+assert.equal(iso('sky-noon'),'2026-12-13T01:00:00.000Z');
+assert.equal(iso('sky-tonight'),'2026-12-13T11:30:00.000Z');
+assert.equal(iso('sky-other-season'),'2027-06-13T12:30:00.000Z');
+const end=skyMoment('sky-other-season',Date.parse('2027-08-31T10:20:00Z'));
+assert.equal(new Date(end.second*1000).toISOString(),'2028-02-29T11:30:00.000Z');
+assert.equal(skyMoment('pack-den',now),null);
+for(const lang of ['en','zh-CN'])assert.match(skyMomentLabel(end.second,lang),/22:30/);
+console.log('PASS Melbourne summer/winter civil time, DST and month-end clamp');

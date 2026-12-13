@@ -1,0 +1,8 @@
+<resources>
+    <string name="review_sky">墨尔本的天空</string>
+    <string name="sky_now">此刻</string>
+    <string name="sky_noon">今天中午</string>
+    <string name="sky_tonight">今晚 22:30</string>
+    <string name="sky_other_season">半年后 · 22:30</string>
+    <string name="sky_winter_core">冬夜看银河 · 7 月</string>
+</resources>

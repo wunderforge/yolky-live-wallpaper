@@ -1,0 +1,10 @@
+<resources>
+    <string name="review_alpine">雪山河谷</string>
+    <string name="alpine_overview">看看星球全貌</string>
+    <string name="alpine_bakery">去桥镇面包坊串门</string>
+    <string name="alpine_walk">走到雪山山口</string>
+    <string name="alpine_shore">沿湖去码头</string>
+    <string name="alpine_bears">背面林谷的熊一家</string>
+    <string name="alpine_traveller">马车商人来访</string>
+    <string name="alpine_traveller_camp">旅人的背面营火</string>
+</resources>

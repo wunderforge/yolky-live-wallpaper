@@ -1,0 +1,22 @@
+Melbourne sky | HYG stellar catalogue
+======================================
+
+The catalogue data in web/src/planet/melbourne-stars.js is adapted from:
+David Nash / Astronomy Nexus, HYG Stellar Database, version 4.1
+https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT
+Original file: hygdata_v41.csv
+
+Original and adapted catalogue: Creative Commons Attribution-ShareAlike
+4.0 International (CC BY-SA 4.0).
+https://creativecommons.org/licenses/by-sa/4.0/
+https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Changes: select the 5,957 entries at visual magnitude <= 6.15 excluding
+the Sun. Keep only four columns. Quantize each row as six little-endian
+bytes and encode the result as Base64. To decode:
+  u16 * 24 / 65535         right ascension (hours, J2000)
+  i16 * 90 / 32767         declination (degrees, J2000)
+  u8 / 30 - 2              visual magnitude
+  u8 / 100 - 0.5           B-V colour index (missing: 0.45; clamped)
+Other columns were removed. This notice applies to the catalogue data
+only, not the separate rendering software or other artwork.

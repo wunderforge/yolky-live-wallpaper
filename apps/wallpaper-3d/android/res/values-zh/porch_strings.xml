@@ -1,0 +1,6 @@
+<resources>
+<string name="life_auto">门廊日常 · 随它发生</string>
+<string name="life_empty">门廊对照 · 空手经过</string>
+<string name="life_food">门廊对照 · 带着三明治</string>
+<string name="life_turn">门廊对照 · 中途折返</string>
+</resources>

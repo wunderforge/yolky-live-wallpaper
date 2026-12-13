@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>Papertrails</title>
+    <meta name="description" content="Explore an endless paper world. Wander through handcrafted villages, forests, and winding trails in Papertrails." />
+    <link rel="canonical" href="https://xikhar.github.io/papertrails/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Papertrails" />
+    <meta property="og:title" content="Papertrails" />
+    <meta property="og:description" content="Explore an endless paper world. Wander through handcrafted villages, forests, and winding trails." />
+    <meta property="og:url" content="https://xikhar.github.io/papertrails/" />
+    <meta property="og:image" content="https://xikhar.github.io/papertrails/social-card.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A traveller exploring Papertrails, a colorful pop-up paper world." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Papertrails" />
+    <meta name="twitter:description" content="Explore an endless paper world. Wander through handcrafted villages, forests, and winding trails." />
+    <meta name="twitter:image" content="https://xikhar.github.io/papertrails/social-card.jpg" />
+    <meta name="twitter:image:alt" content="A traveller exploring Papertrails, a colorful pop-up paper world." />
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { cursor: auto; margin: 0; height: 100%; overflow: hidden; background: #1c130d; }
+      canvas#atlas { cursor: grab; position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+      html,body,#atlas {-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+      #atlas::selection {background:transparent}
+      /* The only on-screen text allowed: a plain fading hint. No panels, no buttons. */
+      #hint {
+        position: fixed; left: 0; right: 0; bottom: 4.5vh; text-align: center;
+        font: 500 13px/1 Georgia, 'Times New Roman', serif; letter-spacing: 0.14em;
+        color: rgba(255, 240, 214, 0.78); text-shadow: 0 1px 6px rgba(20, 10, 0, 0.55);
+        pointer-events: none; user-select: none; opacity: 0; transition: opacity 1.4s ease;
+      }
+      #hint.on { opacity: 1; }
+    </style>
+  </head>
+  <body>
+    <canvas id="atlas" tabindex="0"></canvas>
+    <section id="snow-boot" role="status" hidden>
+      <span id="snow-boot-message">Opening Yolky 3D Snow…</span>
+    </section>
+    <style>
+    #snow-boot:not([hidden]){display:grid;position:fixed;inset:0;place-items:center;background:#101820;color:#fff;opacity:1;transition:opacity 150ms ease;font:600 15px system-ui;text-align:center;z-index:4}
+    #snow-boot[data-phase="ready"]{opacity:0;pointer-events:none}
+    #snow-boot[data-phase="unavailable"]{background:#101820 url("./snow-fallback.jpg") center/cover}
+    @media (prefers-reduced-motion:reduce){#snow-boot:not([hidden]){transition:none}}
+    #snow-boot-message{position:absolute;top:max(18px,env(safe-area-inset-top));margin:0 14px;background:#101820d9;border-radius:10px;padding:10px 16px;max-width:90%}
+    </style>
+    <script>
+    (() => {
+      const url=new URL(location.href);
+      if(url.searchParams.get('native')!=='1')return;
+      const layer=document.getElementById('snow-boot'), msg=document.getElementById('snow-boot-message');
+      if(url.searchParams.get('world')==='alpine'){
+        layer.style.backgroundImage='url("./alpine-fallback.jpg")';
+        layer.style.backgroundSize='cover';
+        layer.style.backgroundPosition='center';
+      }
+      layer.hidden=false;
+      let ready=false,retrying=false;
+      document.documentElement.dataset.yolkyNative='true';
+      const c=document.getElementById('atlas');
+      for(const event of ['contextmenu','selectstart'])c.addEventListener(event,e=>e.preventDefault());
+      window.__snowBootReady=()=>{
+        ready=true;clearTimeout(wait);clearTimeout(stalled);
+        requestAnimationFrame(()=>{
+          if(!ready)return;
+          layer.dataset.phase='ready';
+          setTimeout(()=>{if(ready)layer.hidden=true;},170);
+        });
+      };
+      window.__snowBootFailure=(err)=>{
+        if(ready||retrying)return;
+        console.error('[Yolky] startup: '+String(err));
+        if(url.searchParams.get('quality')!=='snowSafe'){
+          retrying=true;msg.textContent='Trying compatible graphics…';url.searchParams.set('quality','snowSafe');location.replace(url.href);return;
+        }
+        clearTimeout(wait);clearTimeout(stalled);layer.hidden=false;layer.dataset.phase='unavailable';msg.textContent='3D could not start on this device.';
+      };
+      const wait=setTimeout(()=>{if(!ready)msg.textContent='Preparing the 3D scene…';},7000);
+      const stalled=setTimeout(()=>window.__snowBootFailure('graphics startup timed out'),52000);
+      document.getElementById('atlas').addEventListener('webglcontextlost',()=>{
+        ready=false;window.__snowBootFailure('graphics context lost');
+      });
+    })();
+    </script>
+    <div id="hint">WASD / click to walk &nbsp;·&nbsp; Shift run &nbsp;·&nbsp; Ctrl slow &nbsp;·&nbsp; Tab map &nbsp;·&nbsp; N night &nbsp;·&nbsp; M music &nbsp;·&nbsp; V view</div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

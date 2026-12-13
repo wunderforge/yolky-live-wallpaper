@@ -1,0 +1,10 @@
+<resources>
+    <string name="review_alpine">The Alpine valley</string>
+    <string name="alpine_overview">The whole little planet</string>
+    <string name="alpine_bakery">A visit to the bakery</string>
+    <string name="alpine_walk">Toward the mountain saddle</string>
+    <string name="alpine_shore">Down to the boathouse</string>
+    <string name="alpine_bears">A glimpse of the bear family</string>
+    <string name="alpine_traveller">The travelling merchant stops by</string>
+    <string name="alpine_traveller_camp">The merchant’s camp on the far side</string>
+</resources>

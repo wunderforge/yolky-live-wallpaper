@@ -1,0 +1,6 @@
+<resources>
+<string name="life_auto">Porch life · let it run</string>
+<string name="life_empty">Porch test · empty hands</string>
+<string name="life_food">Porch test · sandwich</string>
+<string name="life_turn">Porch test · turns back</string>
+</resources>

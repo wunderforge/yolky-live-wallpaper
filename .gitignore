@@ -27,3 +27,8 @@ screenshots/
 captures/
 .release-local/
 artwork/raw/
+
+# JavaScript outputs
+node_modules/
+dist/
+apps/wallpaper-3d/public/alpine/terrain-v1.bin

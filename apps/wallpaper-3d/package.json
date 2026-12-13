@@ -1,0 +1,23 @@
+{
+  "name": "yolky-wallpaper-3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test:v24": "node tests/v24-celestial-distance.mjs && node tests/v24-still-doors.mjs && node tests/v24-ground.mjs && node tests/v24-ecology.mjs && node tests/v24-bears.mjs && node tests/v24-husky-forest.mjs && node tests/v24-traveller.mjs && node tests/v24-reception.mjs && node tests/wallpaper-lifecycle.mjs",
+    "build": "node build.mjs",
+    "test": "node tests/orbit-memory.mjs && node tests/orbit-handoff.mjs && node tests/porch-life.mjs && node tests/hearth-life.mjs && node tests/hearth-visit.mjs && node tests/life-habits.mjs && node tests/care-priority.mjs && node tests/snow-performance.mjs && node tests/v22-companion.mjs && node tests/world-rhythm.mjs && node tests/winter-weather.mjs && node tests/night-owl.mjs && node tests/wolf-visit.mjs && node tests/wolf-pack.mjs && node tests/porch-visit-art.mjs && node tests/bird-clearance.mjs && node tests/v22-animal-clearance.mjs && node tests/v22-roaming.mjs && node tests/v22-sky-preview.mjs && node tests/v22-sky-clock.mjs && node tests/v22-melbourne-sky.mjs && node tests/v23-alpine-atlas.mjs && node tests/v23-lens.mjs && node tests/v23-village.mjs && node tests/v23-visits.mjs && node tests/v23-husky.mjs && node tests/v23-terrain.mjs && node tests/v23-fauna.mjs && node tests/v23-native-demo.mjs && node tests/v23-seasons.mjs && node tests/v23-pack.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.3.8"
+  }
+}
+
+
+
+
+
+

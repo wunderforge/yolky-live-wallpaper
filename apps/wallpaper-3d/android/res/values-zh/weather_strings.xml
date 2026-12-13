@@ -1,0 +1,3 @@
+<resources>
+<string name="review_weather">看看天气</string><string name="weather_clear">晴间</string><string name="weather_light">轻雪</string><string name="weather_heavy">大雪</string><string name="weather_auto">自然变化</string>
+</resources>

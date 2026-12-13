@@ -2,3 +2,9 @@ gradlew text eol=lf
 gradlew.bat text eol=crlf
 *.png binary
 *.jar binary
+apps/**/gradlew text eol=lf
+apps/**/gradlew.bat text eol=crlf
+*.glb binary
+*.wasm binary
+*.jpg binary
+apps/wallpaper-3d/** -text
