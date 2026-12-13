@@ -3,6 +3,14 @@ import * as T from 'three';
 const RAD=Math.PI/180;
 const clamp01=x=>Math.min(1,Math.max(0,Number.isFinite(x)?x:0));
 export const ALPINE_DEFAULT_ZOOM=.59;
+// Opening and true screen-off wake use the wider cottage composition.
+// .59 remains the fixed optical stop for pinch, saved zooms and demos.
+export const ALPINE_HOME_ZOOM=.38;
+export function alpineHomeZoom(aspect){
+  // Portrait gets the curved horizon; a wide display already frames more
+  // scenery and needs the closer, oblique angle to keep the bell clear.
+  return T.MathUtils.lerp(ALPINE_HOME_ZOOM,ALPINE_DEFAULT_ZOOM,T.MathUtils.smoothstep(aspect,.72,1.42));
+}
 
 // Screen coverage of a sphere is set by its tangent, not by the distance
 // to its centre projected as if it were a flat disc.

@@ -30,7 +30,7 @@ export function keepSnowOrbit(q,params,{zoom,storage=()=>globalThis.localStorage
   }catch{}
  }
  return {
-  bindHome(endInput,render,lodgeN){
+  bindHome(endInput,render,lodgeN,scaleForAspect){
    const nativeCycle=Number(params.get('wake'));
    if(!enabled||!Number.isSafeInteger(nativeCycle)||nativeCycle<1)return;
    // Frame the courtyard, not the roof. Aim slightly in front of the
@@ -38,17 +38,21 @@ export function keepSnowOrbit(q,params,{zoom,storage=()=>globalThis.localStorage
    // screens. Retain the original roll. Actors continue their day.
    const normal=lodgeN.clone().set(0,0,1).applyQuaternion(q);
    const home=q.clone().setFromUnitVectors(normal,lodgeN).multiply(q);
-   const aspect=window.innerWidth/Math.max(1,window.innerHeight);
-   const lead=.16*Math.min(1,.5/(aspect||.5));
-   home.multiply(q.clone().setFromAxisAngle(normal.set(1,0,0),lead));
    const homeZoom=zoom.value;
+   const tilt=q.clone(),right=normal.set(1,0,0);
+   function frameHome(){
+    const aspect=window.innerWidth/Math.max(1,window.innerHeight);
+    const lead=.16*Math.min(1,.5/(aspect||.5));
+    q.copy(home).multiply(tilt.setFromAxisAngle(right,lead));
+    zoom.value=scaleForAspect?.(aspect)??homeZoom;
+   }
    cycle=Math.max(nativeCycle,window.__snowCycle||0);
-   q.copy(home);
+   frameHome();
    window.__snowHome=next=>{
     if(!Number.isSafeInteger(next)||next<=cycle)return;
     dirty=false;endInput();
     cycle=next;saved=null;lastWrite=-Infinity;
-    q.copy(home);zoom.value=homeZoom;
+    frameHome();
     // A peer may already have received a fresh gesture while we were
     // detached. Its current-cycle framing wins, never the previous one.
     this.restore();render();

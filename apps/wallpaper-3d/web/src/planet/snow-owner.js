@@ -180,6 +180,11 @@ export function makeOwner(root,map,material,role='owner'){
       const hi=T.MathUtils.smoothstep(age,0,.21)*(1-T.MathUtils.smoothstep(age,1.03,1.43));
       head.rotation.x-=.47*hi;head.rotation.y+=actor.userData.sign*.86*hi;
       head.rotation.z+=.095*hi;hips.rotation.y+=actor.userData.sign*.29*hi;
+    }else if(!firewood&&!pet&&!handFood&&!stock&&!splitting&&!actor.userData.chore&&(!activity||activity==='none'||activity==='read')){
+      // React to the actual animal. Never turn the whole walking route,
+      // invent a greeting, or interrupt a wood/tool animation.
+      const look=actor.userData.wildlifeAttention?.sample(clock,n,heading);
+      if(look){head.rotation.y+=look.yaw*.88;head.rotation.x+=look.lift*.22*(read?-.65:1);}
     }
     // Handoff from both mittens to the pit. The landing coincides with
     // the visit's refuel instant; let the stick settle into the pile.

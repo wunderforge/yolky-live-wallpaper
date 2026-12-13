@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {makeAlpineAtlas} from '../web/src/planet/alpine-atlas.js';
-import {createAlpineView,ALPINE_DEFAULT_ZOOM} from '../web/src/planet/alpine-lens.js';
+import {createAlpineView,ALPINE_HOME_ZOOM,alpineHomeZoom} from '../web/src/planet/alpine-lens.js';
 import {createHome} from '../web/src/planet/snow-home.js';
 import {keepSnowOrbit} from '../web/src/planet/snow-orbit-memory.js';
 
@@ -17,15 +17,18 @@ function engine({wake=2,session=81,aspect=.474,pending=0,preview=false,storage=(
  const env=globalThis.window={innerWidth:aspect*1000,innerHeight:1000,__snowCycle:pending};
  const params=new URLSearchParams({native:1,keepOrbit:1,wake,session});
  if(preview)params.set('preview','1');
- const q=initial.clone(),zoom={value:ALPINE_DEFAULT_ZOOM};
+ const q=initial.clone(),zoom={value:alpineHomeZoom(aspect)};
  const camera=new T.PerspectiveCamera(),lens=createAlpineView(camera,atlas,q);
- const offset=.048*(1-T.MathUtils.smoothstep(aspect,.5,.67));
- camera.setViewOffset(aspect*1000,1000,0,-offset*1000,aspect*1000,1000);
  const orbit=keepSnowOrbit(q,params,{zoom,storage,minZoom:0,maxZoom:1,now:()=>1});
  let frames=0,gestures=0;
- function render(){frames++;lens.update(zoom.value,aspect);}
+ function render(){
+   frames++;const ratio=env.innerWidth/env.innerHeight;
+   const offset=.048*(1-T.MathUtils.smoothstep(ratio,.5,.67));
+   camera.setViewOffset(env.innerWidth,env.innerHeight,0,-offset*1000,env.innerWidth,env.innerHeight);
+   lens.update(zoom.value,ratio);
+ }
  function cancel(){gestures++;orbit.finish();}
- orbit.bindHome(cancel,render,house.lodgeN);orbit.restore();render();
+ orbit.bindHome(cancel,render,house.lodgeN,alpineHomeZoom);orbit.restore();render();
  return {env,camera,orbit,q,zoom,get frames(){return frames;},get cancelled(){return gestures;},
    drag(y,z){q.setFromAxisAngle(new V(0,1,0),y);zoom.value=z;orbit.changed();}};
 }
@@ -37,12 +40,16 @@ for(const aspect of [.42,.474,.5,.58,.67,.76,1,1.78]){
  projections.push([aspect,+x.toFixed(3),+y.toFixed(3)]);
  assert.ok(x>.31&&x<.69&&y>.21&&y<.59,JSON.stringify(projections));
  const ray=new T.Raycaster();
+ if(aspect<=.5){
+   ray.setFromCamera(new T.Vector2(0,.94),camera);
+   assert.ok(!ray.ray.intersectsSphere(new T.Sphere(new V(),atlas.radius+.45)),'portrait opening lost its sky margin');
+ }
  ray.setFromCamera(bell,camera);
  const front=ray.intersectObjects([house.cabin,house.taps.bell],true)[0];
  assert.equal(front?.object.parent.name,house.taps.bell.name,'roof blocks bell at '+aspect);
 }
 const a=engine(),b=engine(),home=a.q.clone();
-function centered(e){assert.ok(e.q.angleTo(home)<1e-6);assert.equal(e.zoom.value,ALPINE_DEFAULT_ZOOM);}
+function centered(e){assert.ok(e.q.angleTo(home)<1e-6);assert.equal(e.zoom.value,ALPINE_HOME_ZOOM);}
 assert.equal(writes,0);
 a.drag(.7,.94);a.drag(.8,1);
 assert.ok(engine().q.angleTo(home)>.5);
@@ -62,4 +69,11 @@ denied.drag(.7,.9);denied.env.__snowHome(4);centered(denied);
 const last=writes;
 for(let i=4;i<=104;i++){a.env.__snowHome(i);a.env.__snowHome(i);centered(a);}
 assert.equal(a.frames,103);assert.equal(writes,last);assert.equal(items.size,1);
+const rotated=engine({session:91}),wide=engine({session:92,aspect:1.78});
+globalThis.window=rotated.env;
+rotated.env.innerWidth=1780;
+rotated.env.__snowHome(3);
+assert.equal(rotated.zoom.value,wide.zoom.value);
+assert.ok(rotated.q.angleTo(wide.q)<1e-6);
+rotated.env.innerWidth=474;rotated.env.__snowHome(4);centered(rotated);
 console.log('PASS: power/overlay, stale generations, pending startup, session, preview, denied storage, 101 repeated cycles; projected bell x/y',projections);

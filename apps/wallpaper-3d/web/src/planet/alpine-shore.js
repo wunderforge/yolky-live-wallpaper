@@ -145,6 +145,10 @@ export function shoreLife(group,A,material,lane,candidates){
     skin[0].geometry.dispose();
     if(!foxes.length)skin[1].geometry.dispose();
   }
+  function prepare(){
+    if(!wake)init();
+    return members;
+  }
   function visible(camera,frustum,sphere){
     if(!camera)return true;
     const eye=camera.position,inner=R-.45,outer=sphere.center.length()+sphere.radius;
@@ -187,18 +191,22 @@ export function shoreLife(group,A,material,lane,candidates){
   }
   function prowl(a,delta,seconds,sun,dark,camera,frustum,storm){
     const {range,root,phase}=a,{samples,levels,step,span}=range;
-    if(!visible(camera,frustum,a.sphere)){root.visible=false;return;}
+    delta=Math.min(delta,.1);
+    a.culled=!visible(camera,frustum,a.sphere);
+    if(a.culled){root.visible=false;return;}
     const light=sun?.isVector3?samples[0].dot(sun):.65-(typeof dark==='function'?dark(samples[0]):dark??0);
     const twilight=smooth(1-Math.abs(light+.04)*2.2);
     const rate=.18+.82*twilight;
-    const age=sim-a.lastTap,startled=age<2.8;
-    const speed=(startled?1.05:.48)*delta/span;
+    const age=sim-a.lastTap,startled=a.startled=age<2.8;
+    const intent=!startled&&a.intent,mode=intent?.mode;
+    const sprint=mode==='chase'||mode==='bolt';
+    const speed=(sprint?1.39:startled?1.05:mode==='track'?.61:.48)*delta/span;
     // Accumulate a local activity clock; a light change must not teleport
     // the fox to the other side of the clearing.
     if(!a.ready)a.clock=phase+seconds%31;
-    if(!startled)a.clock+=delta*rate*(1-.72*storm);
+    if(!startled&&!intent)a.clock+=delta*rate*(1-.72*storm);
     const half=a.clock%8,run=smooth((half-3.8)/4.2);
-    const target=startled?a.escape:Math.floor(a.clock/8)%2?1-run:run;
+    const target=startled?a.escape:intent?intent.u:Math.floor(a.clock/8)%2?1-run:run;
     if(!a.ready){a.u=target;a.ready=true;}
     const gap=target-a.u;
     if(Math.abs(gap)>.00001)a.facing=gap<0?Math.PI:0;
@@ -214,19 +222,19 @@ export function shoreLife(group,A,material,lane,candidates){
     if(!root.visible)return;
     z.copy(step);pose(a);root.quaternion.multiply(turn.setFromAxisAngle(Y,a.heading));
     const walking=Math.abs(moved)>delta*.001;
-    a.state=age<.18?'listen':walking?startled?'bolt':'stalk':startled?'watch':'scent';
+    a.state=mode||(age<.18?'listen':walking?startled?'bolt':'stalk':startled?'watch':'scent');
     a.gait+=Math.abs(moved)*span*26;
     const distant=camera&&camera.position.distanceToSquared(root.position)>15**2;
     if((walking||a.walking)&&!distant)a.walk(walking?a.gait:0);
     if(!distant)a.walking=walking;
-    a.tail.rotation.y=(startled?.89:.47)*Math.sin(seconds*2+phase);
-    a.tail.rotation.x=.17*Math.sin(seconds*1.63+phase)+(startled?.23:0);
+    a.tail.rotation.y=(startled?.89:sprint?.24:.47)*Math.sin(seconds*2+phase);
+    a.tail.rotation.x=.17*Math.sin(seconds*1.63+phase)+(startled?.23:sprint?-.17:0);
     root.scale.y=a.size*(1+(walking?.024*Math.sin(a.gait*2):.017*Math.sin(seconds*3.2+phase)));
   }
   function update(delta,seconds,season,camera,frustum,sun,dark,storm){
     const warm=season?.lab===true&&(season.name==='spring'||season.name==='summer'||season.name==='autumn');
     if(!warm&&!active)return;
-    if(!wake)init();
+    prepare();
     active=warm;sim+=delta;
     const open=warm&&Number.isFinite(season.waterIce)&&season.waterIce>=0&&season.waterIce<=.08;
     const seeLake=open&&visible(camera,frustum,basin);
@@ -248,7 +256,7 @@ export function shoreLife(group,A,material,lane,candidates){
     if(!a.present||!a.root.visible)return false;
     if(sim-a.lastTap<1.6)return true;
     a.carry=a.rush;a.lastTap=sim;
-    if(a.kind==='fox')a.escape=a.u<.5?.98:.02;
+    if(a.kind==='fox'){a.escape=a.u<.5?.98:.02;a.startled=true;}
     return true;
   }
   function state(camera){
@@ -259,5 +267,5 @@ export function shoreLife(group,A,material,lane,candidates){
     });
   }
   function dispose(){if(wake){wake.dispose();wake.material.dispose();}}
-  return {members,update,tap,state,dispose};
+  return {members,prepare,update,tap,state,dispose};
 }

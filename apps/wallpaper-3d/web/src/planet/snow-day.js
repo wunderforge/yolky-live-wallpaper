@@ -8,6 +8,7 @@ import {createHearthVisit} from './hearth-visit.js';
 import {createLifeHabits} from './life-habits.js';
 import {createSnowFriend} from './snow-friend.js';
 import {worldRhythm} from './world-rhythm.js';
+import {createWildlifeAttention} from './wildlife-attention.js';
 import {melbourneBasis,melbourneSun,skyDirection} from './sky-clock.js';
 import {RADIUS as LEGACY_RADIUS} from './sphere-map.js';
 
@@ -70,6 +71,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
  const visitLook=new T.Vector3(),visitUp=new T.Vector3(),wolfN=new T.Vector3();
  let wolfSince=-Infinity,wolfNear=false,wolfPreview=false,warded=false,wardSignal=false,lastKnock=-Infinity,knocks=0,lookedAtSnow=0;
  let wardDogs=false,dogWardSent=false,groundCue=null,cueUntil=-Infinity,playTarget=null;
+ const wildWatch=createWildlifeAttention(RADIUS),wildNormal=new T.Vector3(),wildPos=new T.Vector3(),wildForward=new T.Vector3();
  let hearth,hearthState,visit,trip,nextBook=Infinity,pendingHearthSignal=false;
  let temporalSecond=-Infinity,dark=0,wind=.18,seenHeat=0,askedAt=-Infinity,noticedAt=-Infinity;
  const neutral={dark:0,wind:.18,fox:.24,deer:.65,hare:.78,bird:.85,twilight:0,day:0},rhythm={...neutral};
@@ -319,7 +321,7 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    travelerDemo=!!reception&&kind==='traveller-home';
    currentPath=loop;cmd.route=null;recall=false;outings?.reset();reception?.reset(travelerDemo);
    if(home?.owner)home.owner.userData.herbs=false;
-   pendingMeal='';goal='home';pounce=null;sniff=null;wolfNear=wolfPreview=warded=wardSignal=wardDogs=dogWardSent=false;wolfSince=-Infinity;lastKnock=lastGame=-Infinity;groundCue=null;cueUntil=-Infinity;playTarget=null;
+   pendingMeal='';goal='home';pounce=null;sniff=null;wolfNear=wolfPreview=warded=wardSignal=wardDogs=dogWardSent=false;wolfSince=-Infinity;lastKnock=lastGame=-Infinity;groundCue=null;cueUntil=-Infinity;playTarget=null;wildWatch.reset();
    friend.reset(kind);fr=null;friendAccepted=false;interruptedFriend=false;mealCueSecond=-Infinity;resourceSettled=false;restYaw=0;restFocus='fire';
    habits=createLifeHabits({store:kind?null:store,seconds:farm.seconds,random});
    cmd.s=bed;cmd.lane=0;cmd.dir=1;cmd.pace=0;cmd.target=null;
@@ -699,6 +701,20 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
        }
      }
    }
+   if(wildWatch.active&&canWatchWildlife()){
+     if(activity==='window-watch'||activity==='nest')wildForward.copy(sleepAim);
+     else if(cmd.target)wildForward.copy(cmd.target);
+     else{
+       map.trailBed(currentPath,s,wildNormal,wildPos,wildForward);
+       if(cmd.dir<0)wildForward.negate();
+     }
+     const look=wildWatch.sample(farm.seconds,n,wildForward);
+     if(look){
+       mood.yaw=T.MathUtils.clamp(mood.yaw+look.yaw,-.49,.49);
+       mood.lift=Math.max(mood.lift,look.lift);
+       mood.pat=Math.max(mood.pat,look.pat);
+     }
+   }
    return cmd;
  }
  function tickLab(dt,s,n){
@@ -799,6 +815,14 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    return true;
  }
  function snowCue(spot){groundCue??=new T.Vector3();groundCue.copy(spot);cueUntil=farm.seconds+6;}
+ const unavailableWildSteps=new Set(['sleep','lie-down','wake','bell-wake','hearth-rise','friend-rise','field-down','field-rise','eat','drink','pat']);
+ const unavailableWildGoals=new Set(['food','water','owner','chores','hearth','bell','ward','snow-tap','traveler','friend']);
+ function canWatchWildlife(){
+   return !lab&&!chosenReview&&!wolfNear&&!unavailableWildGoals.has(goal)&&!unavailableWildSteps.has(step.name)&&!visit?.busy;
+ }
+ function observeWildlife(cue,n,blocked=false){
+   return wildWatch.notice(cue,n,farm.seconds,blocked||!canWatchWildlife());
+ }
  function updateCompanionPose(dogN,dogS){
    if(!lab)fr=friend.tick(0,{seconds:farm.seconds,dogN,dogS,sleeping:step.name==='sleep',busy:false,night:dark>.62});
  }
@@ -806,12 +830,13 @@ export function createSnowDay({map,landscape,ambience,yolky,planner,pouncePlanne
    if(lab||!spot?.lengthSq())return false;goal='snow-tap';lookedAtSnow++;
    queue=homeward();stage(wait('snow-inspect',2.6,{target:spot.clone()}));return true;
  }
- return {reset,setSeason,tick,worldStep,skipRest:farm.skip,afterPose,state,cmd,at,knockDoor,observeWolf,wardHelp,inspectSnow,greetFriend,callFriendHome,callYolkyHome,snowCue,updateCompanionPose,
+ return {reset,setSeason,tick,worldStep,skipRest:farm.skip,afterPose,state,cmd,at,knockDoor,observeWolf,observeWildlife,wardHelp,inspectSnow,greetFriend,callFriendHome,callYolkyHome,snowCue,updateCompanionPose,
    observeTraveler(frame){reception?.observe(frame);},
    bearBark(focus,beat){friend.bearBark?.(focus,beat);},
    get onVisit(){return !!outings?.current;},cancelVisit(){if(outings?.current)recall=true;},
    setCivilTime(seconds){if(proof&&Number.isFinite(seconds)){civilOffset=seconds-farm.seconds;temporalSecond=-Infinity;}},
    get wallSeconds(){return farm.seconds;},get friendFrame(){return fr;},get rhythm(){return rhythm;},
+   get wildlifeAttention(){return wildWatch.active;},get wildlifeNotices(){return wildWatch.count;},
    get fireLevel(){return hearthState?Math.max(hearthState.flame,Math.min(.15,hearthState.embers*.15)):homeFire;},get dark(){return dark;},
    get porch(){return !!lab;},get step(){return step.name;},get goal(){return goal;},get sleeping(){return step.name==='sleep'||step.name==='field-rest';},
    get interruptible(){return !['field-down','field-rise','lie-down','wake','bell-wake','hearth-rise','hearth-check','friend-rise','pat'].includes(step.name);},

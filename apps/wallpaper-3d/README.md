@@ -1,8 +1,8 @@
 # Yolky Snow Planet
 
-The current Android preview is V33. The Alpine planet follows Melbourne's seasons offline. In-app season buttons let you try a different season without affecting the applied wallpaper. The 3D world has new non-winter foliage, seasonal tree interactions, and an offline Melbourne night sky. Drag to explore, twist with two fingers to rotate, and pinch to zoom. After screen-off the view returns home; tap the cottage bell to call the two dogs back.
+The current Android preview is V35. The Alpine planet follows Melbourne's seasons offline. Wildlife lives in different habitats across the planet and responds to nearby animals, people and dogs. Drag to explore, twist with two fingers to rotate, and pinch to zoom. After screen-off the view returns to a wider shot of the cottage and the curve of the planet. Tap the cottage bell to call the two dogs home. The in-app season buttons do not change the applied wallpaper.
 
-The Android package is `org.wunderforge.yolky.snowpreview`, version code `33` / `0.33-preview`. This is separate from the 2.5D app. Weather is simulated; no live forecast, location permission or network access is required.
+The Android package is `org.wunderforge.yolky.snowpreview`, version code `35` / `0.35-preview`. This is separate from the 2.5D app. Weather is simulated; no live forecast, location permission or network access is required.
 
 ## Build on Windows
 
@@ -15,10 +15,10 @@ npm ci
 npm test
 npm run test:v24
 npm run build
-.\android\Build-Preview.ps1 -VersionCode 33 -OutputName Yolky-3D-Snow-V33.apk
+.\android\Build-Preview.ps1 -VersionCode 35 -OutputName Yolky-3D-Snow-V35.apk
 ```
 
-The standalone web assets are in `dist/web/` and the signed preview is in `dist/android/Yolky-3D-Snow-V33.apk`. Neither is tracked. Building does not release or upload the app. See the [V33 notes](../../docs/releases/v33-source.md) and [validation](tests/V33-quality.md).
+The standalone web assets are in `dist/web/` and the signed preview is in `dist/android/Yolky-3D-Snow-V35.apk`. Neither is tracked. Building does not release or upload the app. See the [V35 notes](../../docs/releases/v35-source.md), [wildlife validation](tests/V34-quality.md) and [home-framing validation](tests/V35-home-framing.md).
 
 ## Source and attribution
 

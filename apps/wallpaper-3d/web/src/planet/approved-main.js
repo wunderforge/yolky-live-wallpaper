@@ -15,7 +15,7 @@ import { installYolky } from '../player/yolky-pocket.js';
 import { loadRiggedCompanion } from '../player/rigged-companion.js';
 import { loadTravellerHorse } from '../player/traveller-horse.js';
 import {makeSphereMap,RADIUS as LEGACY_RADIUS} from './sphere-map.js';
-import {createAlpineView,ALPINE_DEFAULT_ZOOM} from './alpine-lens.js';
+import {createAlpineView,ALPINE_DEFAULT_ZOOM,ALPINE_HOME_ZOOM,alpineHomeZoom} from './alpine-lens.js';
 import {alpineSeason} from './alpine-season.js';
 import {labSeasons,seasonLabProfile,seasonLabWeather,melbourneSeason,calendarProfile,seasonalWeather} from './season-lab.js';
 import { paintPlanet,plantPlanet } from './paper-scene.js';
@@ -34,6 +34,8 @@ import {makeSnowProbe} from './snow-probe.js';
 import {planInspection} from './snow-inspection.js';
 import { createSnowDay } from './snow-day.js';
 import { createDetourPlanner } from './snow-roam.js';
+import {createWildlifeAttention} from './wildlife-attention.js';
+import {alpinePollinators} from './alpine-pollinators.js';
 
 const UP=new T.Vector3(0,1,0), X=new T.Vector3(1,0,0);
 const TMP=new T.Vector3(), FWD=new T.Vector3(), RIGHT=new T.Vector3();
@@ -90,11 +92,14 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    globe=new T.Mesh(geo,skin);globe.receiveShadow=true;scene.add(globe);
  }
  const landscape=plantPlanet(scene,map,{alpine,seasonPreview:seasonalArt});
+ const ownerAttention=alpine?createWildlifeAttention(RADIUS):null,ownerAttentionN=new T.Vector3();
+ if(ownerAttention)landscape.home.owner.userData.wildlifeAttention=ownerAttention;
  if(scenery){
    const prior=landscape.obstacleClearance;
    landscape.obstacleClearance=n=>Math.min(prior(n),scenery.obstacleClearance?.(n)??Infinity,village.clearance(n));
  }
  const fauna=alpine?faunaModule.createAlpineFauna(scene,map,landscape,scenery):null;
+ const pollinators=alpine?alpinePollinators(scene,map,landscape.home):null;
  const bears=alpine?bearModule.createAlpineBears(scene,map,landscape):null;
 
  const householdStorage=!entryParams.has('preview')&&(entryParams.get('native')!=='1'||entryParams.get('keepOrbit')==='1');
@@ -143,7 +148,7 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  ).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),-Math.PI/18));
  q.copy(cottageView);
  const origin=new T.Vector3(), centreNormal=new T.Vector3();
- const zoom={value:alpine?ALPINE_DEFAULT_ZOOM:1};
+ const zoom={value:alpine?ALPINE_HOME_ZOOM:1};
  let framing=0,reviewScale=1,yaw=0,pitch=0;
  const actor=new T.Group(), rig=new T.Group();actor.name='Yolky route actor';actor.add(rig);scene.add(actor);
  let speed=0,strideSpeed=0,paceClock=0,detour=null,detourD=0,detourCount=0,detourHold=0,meanDist=0,lastDetour=null,pendingPick=null;
@@ -443,7 +448,8 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  const seasonSecond=()=>seasonLab?seasonLab.second+clock-seasonLab.start:undefined;
  function syncFauna(dt){
   fauna?.update(dt,{seconds:day.wallSeconds,weather,dark:day.dark,season:season.lab?season:null,sun:faunaSun.copy(key.position).normalize(),camera,dogN:n,
-    friendN:day.friendFrame?.n,people:village?.people,owner:landscape.home.owner,pack:wolfFrame?.pack});
+    friendN:day.friendFrame?.visible?day.friendFrame.n:null,people:village?.people,owner:landscape.home.owner,pack:wolfFrame?.pack});
+  pollinators?.update(seasonSecond()??day.wallSeconds,{season,camera,sun:faunaSun,dogN:n});
  }
  function drive(dt){
   if(traveller){
@@ -472,6 +478,12 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
   owl.update(day.wallSeconds,dt,{dark:nightShow?1:day.dark,preview:owlShow});
   wolfFrame=wolf.update(day.wallSeconds,dt,{dark:nightShow?1:day.dark,preview:wolfShow,sunDirection:key.position});
   syncFauna(dt);
+  day.observeWildlife(fauna?.sighting,n,paused||greet||!!yolky.greeting||bearHold||!!inspection||!!invitation||!!routeQueue.length||!!detour||!!activePounce||autoRabbit);
+  if(ownerAttention){
+    const owner=landscape.home.owner;
+    ownerAttention.notice(fauna?.humanSighting,ownerAttentionN.copy(owner.position).normalize(),clock,
+      paused||!owner.visible||owner.userData.inDoorway||!!owner.userData.chore);
+  }
   bearFrame=bears?.update(dt,{seconds:day.wallSeconds,weather,dark:day.dark,camera,dogN:n,
     friendN:day.friendFrame?.visible?day.friendFrame.n:null});
   if(bearFrame?.barking&&!greet&&!paused&&!inspection){
@@ -492,8 +504,9 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  }
  const travellerScenes={'traveller-home':'home','traveller-camp':'camp','traveller-camp-setup':'camp-setup','traveller-camp-tend':'camp-tend','traveller-camp-pack':'camp-pack'};
  function prime(kind){
-   reactions.endHare();reactions.resetFires();tracks.reset();snowProbe.reset();lastSnowProbe=-Infinity;zoom.value=alpine?ALPINE_DEFAULT_ZOOM:1;
-   traveller?.reset();travellerClock=null;
+   reactions.endHare();reactions.resetFires();tracks.reset();snowProbe.reset();lastSnowProbe=-Infinity;
+   zoom.value=alpine?(kind?ALPINE_DEFAULT_ZOOM:alpineHomeZoom(camera.aspect)):1;
+   traveller?.reset();travellerClock=null;ownerAttention?.reset();
    bears?.clearReview?.();bearFrame=null;
    if(kind==='shore-visit')bears?.review();
    skyDemo=skyMoment(kind);
@@ -906,7 +919,7 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
  document.addEventListener('visibilitychange',()=>{if(document.hidden){endInput();reactions.resetFires();}else if(orbitMemory.restore())updateCamera();});
  window.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();paused=!paused;action=paused?'paused':'roam';}});
  window.addEventListener('resize',resize);
- resize();prime(review);if(alpine)orbitMemory.bindHome?.(endInput,render,landscape.home.lodgeN);orbitMemory.restore();render();
+ resize();prime(review);if(alpine)orbitMemory.bindHome?.(endInput,render,landscape.home.lodgeN,alpineHomeZoom);orbitMemory.restore();render();
  // The app now uses the wallpaper renderer, not a different HDR pipeline.
  // Preview controls reset the live scene; avoid reloading the GLB and
  // recompiling every shader on every menu selection.
@@ -993,6 +1006,8 @@ export async function openApprovedPlanet({quality,proof,chartOverride,alpine=fal
    activeRoute(){return map.routes?Object.keys(map.routes).find(k=>map.routes[k]===path):(path===map.loop?'loop':'lakeBand');},
    season(name){if(arguments.length&&!setSeason(name))return false;render();return seasonLab?{name:seasonLab.name,ice:season.waterIce,cover:groundCover,fire:landscape.home.campfire.level,snow:weather.snow}:null;},
    seasonFauna(){return fauna?.seasonalState?.(camera)??[];},
+   wildlifeWorld(){return {...fauna?.worldState?.(camera),moths:pollinators?.state()??[],sighting:fauna?.sighting?.id??null,dogAttention:day.wildlifeAttention,
+     ownerAttention:ownerAttention?.active??null,notices:day.wildlifeNotices};},
    bearState(){return bears?.state()??null;},
    bearReview(){return bears?.review()??null;},
    travellerState(){return traveller?.state()??null;},
